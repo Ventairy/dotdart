@@ -1,3 +1,7 @@
+## 0.15.1
+
+- Preserve curved motion between Lottie position keyframes on layers and shape groups.
+
 ## 0.15.0
 
 - Preserve a shared Lottie fill across rotating and fixed paths, including transparent cutouts.

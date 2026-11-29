@@ -134,6 +134,7 @@ Supported:
   composite mode 1. The containing group can animate its transform.
   Other shape-group repeaters stop generation. Remove the repeater or export
   its copies as separate shapes if the animation needs an unsupported setup.
+- curved position paths on layers and shape groups, with easing applied to distance along the curve
 - parented layer transforms, including null controller layers
 - static text layers, including point text and paragraph boxes
 - static, non-inverted, fully opaque additive masks with zero expansion

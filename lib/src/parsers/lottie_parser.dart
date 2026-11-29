@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import '../models/lottie_animation.dart';
 import '../models/lottie_composition.dart';
@@ -826,7 +827,10 @@ class LottieParser {
     if (scalar == null || !scalar.animated || scalar.keyframes.isEmpty) return false;
     final initial = scalar.keyframes.first.start;
     return scalar.keyframes.any(
-      (keyframe) => keyframe.start != initial || keyframe.end != null && keyframe.end != initial,
+      (keyframe) =>
+          keyframe.motionSamples.isNotEmpty ||
+          keyframe.start != initial ||
+          keyframe.end != null && keyframe.end != initial,
     );
   }
 
@@ -1184,7 +1188,11 @@ class LottieParser {
   }
 
   /// Parses an animated or static scalar from an array property (e.g. position X from [x, y, z]).
-  static LottieAnimatedScalar _parseAnimatedScalarFromArray(Map<String, dynamic>? raw, int index) {
+  static LottieAnimatedScalar _parseAnimatedScalarFromArray(
+    Map<String, dynamic>? raw,
+    int index, {
+    String? positionPath,
+  }) {
     if (raw == null) return const LottieAnimatedScalar(animated: false, staticValue: 0);
 
     final a = (raw['a'] as num?)?.toInt() ?? 0;
@@ -1206,20 +1214,89 @@ class LottieParser {
       final i = _incomingEasingFor(keyframe: kfMap, nextKeyframe: nextKeyframe);
       final h = (kfMap['h'] as num?)?.toInt() ?? 0;
 
+      final spatial =
+          positionPath != null && h != 1 && nextKeyframe != null && (kfMap['to'] != null || kfMap['ti'] != null);
+      final easingAxis = spatial ? 0 : index;
+      final samples = spatial
+          ? _motionSamples(
+              start: s,
+              end: e ?? nextKeyframe['s'],
+              outgoing: kfMap['to'],
+              incoming: kfMap['ti'],
+              axis: index,
+              path: '$positionPath.k[$keyframeIndex]',
+            )
+          : const <double>[];
       keyframes.add(
         LottieScalarKeyframe(
+          motionSamples: samples,
           time: (kfMap['t'] as num).toDouble(),
           start: (s[index] as num).toDouble(),
           end: e != null ? (e[index] as num).toDouble() : null,
-          outX: _extractEasingValue(o, 'x', index),
-          outY: _extractEasingValue(o, 'y', index),
-          inX: _extractEasingValue(i, 'x', index),
-          inY: _extractEasingValue(i, 'y', index),
+          outX: _extractEasingValue(o, 'x', easingAxis),
+          outY: _extractEasingValue(o, 'y', easingAxis),
+          inX: _extractEasingValue(i, 'x', easingAxis),
+          inY: _extractEasingValue(i, 'y', easingAxis),
           hold: h == 1,
         ),
       );
     }
     return LottieAnimatedScalar(animated: true, keyframes: keyframes);
+  }
+
+  // Convert temporal progress into distance along the cubic at build time.
+  // Equally spaced samples let the painter interpolate with two array reads.
+  static List<double> _motionSamples({
+    required Object? start,
+    required Object? end,
+    required Object? outgoing,
+    required Object? incoming,
+    required int axis,
+    required String path,
+  }) {
+    math.Point<double> point(Object? value, String field) {
+      if (value case [final num x, final num y, ...] when x.isFinite && y.isFinite) {
+        return math.Point(x.toDouble(), y.toDouble());
+      }
+      throw DotdartInvalidLottieException('Expected two finite coordinates at $path.$field.');
+    }
+
+    final a = point(start, 's');
+    final b = a + point(outgoing, 'to');
+    final d = point(end, 'e');
+    final c = d + point(incoming, 'ti');
+    double coordinate(math.Point<double> p) => axis == 0 ? p.x : p.y;
+    if (coordinate(a) == coordinate(b) && coordinate(a) == coordinate(c) && coordinate(a) == coordinate(d)) {
+      return const [];
+    }
+    if (a == b && c == d) return const [];
+
+    const subdivisions = 150;
+    final points = [a];
+    final distances = [0.0];
+    for (var step = 1; step <= subdivisions; step++) {
+      final t = step / subdivisions;
+      final u = 1 - t;
+      final p = a * (u * u * u) + b * (3 * u * u * t) + c * (3 * u * t * t) + d * (t * t * t);
+      distances.add(distances.last + p.distanceTo(points.last));
+      points.add(p);
+    }
+
+    final length = distances.last;
+    final intervals = length.ceil().clamp(2, subdivisions);
+    final samples = [coordinate(a)];
+    var segment = 1;
+    for (var step = 1; step < intervals; step++) {
+      final target = length * step / intervals;
+      while (segment < subdivisions && distances[segment] < target) {
+        segment++;
+      }
+      final from = coordinate(points[segment - 1]);
+      final to = coordinate(points[segment]);
+      final fraction = (target - distances[segment - 1]) / (distances[segment] - distances[segment - 1]);
+      samples.add(from + (to - from) * fraction);
+    }
+    return List.unmodifiable([...samples, coordinate(d)]);
   }
 
   static LottieAnimatedScalar _parsePositionAxis(
@@ -1232,7 +1309,7 @@ class LottieParser {
       final axis = index == 0 ? 'x' : 'y';
       return _parseAnimatedScalar(_requiredMap(raw[axis], path: '$path.$axis'));
     }
-    return _parseAnimatedScalarFromArray(raw, index);
+    return _parseAnimatedScalarFromArray(raw, index, positionPath: path);
   }
 
   static LottieScalarKeyframe _parseScalarKeyframe(Map<String, dynamic> raw, Map<String, dynamic>? nextRaw) {
