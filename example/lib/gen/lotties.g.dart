@@ -225,6 +225,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 /// $Lotties.colorFills(<params>);
 /// ```
 /// ```dart
+/// $Lotties.curvedMotion(<params>);
+/// ```
+/// ```dart
 /// $Lotties.groupMotion(<params>);
 /// ```
 /// ```dart
@@ -311,6 +314,33 @@ abstract final class $Lotties {
     bool respectDisableAnimations = true,
     ColorFillsOverrides overrides = const ColorFillsOverrides(),
   }) => _ColorFills(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
+  /// Builds the `CurvedMotion` widget from `curvedMotion.json`.
+  static Widget curvedMotion({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    double? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    CurvedMotionOverrides overrides = const CurvedMotionOverrides(),
+  }) => _CurvedMotion(
     key: key,
     width: width,
     height: height,
@@ -479,6 +509,11 @@ abstract final class $Lotties {
       height: height,
     ),
     'color_fills.json' => colorFills(key: key, width: width, height: height),
+    'curved_motion.json' => curvedMotion(
+      key: key,
+      width: width,
+      height: height,
+    ),
     'group_motion.json' => groupMotion(key: key, width: width, height: height),
     'path_morph.json' => pathMorph(key: key, width: width, height: height),
     'pulse.json' => pulse(key: key, width: width, height: height),
@@ -12889,6 +12924,434 @@ class _ColorFillsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ColorFillsPainter oldDelegate) {
+    return oldDelegate._fixedProgress != _fixedProgress ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate._animationProgress != _animationProgress ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `curved_motion.json`.
+final class CurvedMotionOverrides {
+  /// Creates Lottie value overrides.
+  const CurvedMotionOverrides({this.movingDotColor});
+
+  /// Replacement color for the `Moving dot` Lottie layer.
+  final Color? movingDotColor;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/curved_motion.json`.
+///
+/// Renders a 1000ms animation
+/// (30 frames at 30.0Hz)
+/// on a 64×64 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _CurvedMotion extends StatefulWidget {
+  const _CurvedMotion({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const CurvedMotionOverrides(),
+  });
+
+  static const double _lottieWidth = 64;
+  static const double _lottieHeight = 64;
+  static const int _totalFrames = 30;
+  static const Duration _nativeDuration = Duration(milliseconds: 1000);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Fixed animation progress from 0 to 1.
+  final double? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final CurvedMotionOverrides overrides;
+
+  @override
+  State<_CurvedMotion> createState() => _CurvedMotionState();
+}
+
+class _CurvedMotionState extends State<_CurvedMotion>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_CurvedMotion> {
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  double? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _CurvedMotion._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _CurvedMotion._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _CurvedMotion._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _CurvedMotionPainter(
+            animationProgress: widget.progress == null ? _controller : null,
+            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
+            canvasScaleX: width / _CurvedMotion._lottieWidth,
+            canvasScaleY: height / _CurvedMotion._lottieHeight,
+            canvasRect: Rect.fromLTWH(0, 0, width, height),
+            clip: widget.clip,
+            overrides: widget.overrides,
+          ),
+          size: Size(width, height),
+        ),
+      ),
+    );
+  }
+}
+
+class _CurvedMotionPainter extends CustomPainter {
+  _CurvedMotionPainter({
+    required this._fixedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  final double _fixedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double>? _animationProgress;
+
+  final bool clip;
+
+  final CurvedMotionOverrides overrides;
+
+  final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+
+  double _keyframes0PositionX(double frame) {
+    if (frame <= 0) return 8;
+    if (frame >= 30) return 56;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      const samples = <double>[
+        8,
+        8.0073,
+        8.0289,
+        8.0653,
+        8.1167,
+        8.1835,
+        8.2662,
+        8.3651,
+        8.4806,
+        8.6133,
+        8.7656,
+        8.936,
+        9.1247,
+        9.3321,
+        9.5613,
+        9.811,
+        10.0809,
+        10.3733,
+        10.6888,
+        11.0256,
+        11.3883,
+        11.7739,
+        12.185,
+        12.6213,
+        13.0839,
+        13.5726,
+        14.0893,
+        14.6319,
+        15.2046,
+        15.8046,
+        16.4322,
+        17.0902,
+        17.7764,
+        18.4909,
+        19.2335,
+        20.0042,
+        20.8031,
+        21.6283,
+        22.479,
+        23.354,
+        24.2517,
+        25.1706,
+        26.1086,
+        27.0634,
+        28.0328,
+        29.014,
+        30.0042,
+        31.0005,
+        32,
+        32.9995,
+        33.9958,
+        34.986,
+        35.9672,
+        36.9366,
+        37.8914,
+        38.8294,
+        39.7483,
+        40.646,
+        41.521,
+        42.3717,
+        43.1969,
+        43.9958,
+        44.7665,
+        45.5091,
+        46.2236,
+        46.9098,
+        47.5678,
+        48.1954,
+        48.7954,
+        49.3681,
+        49.9107,
+        50.4274,
+        50.9161,
+        51.3787,
+        51.815,
+        52.2261,
+        52.6117,
+        52.9744,
+        53.3112,
+        53.6267,
+        53.9191,
+        54.189,
+        54.4387,
+        54.6679,
+        54.8753,
+        55.064,
+        55.2344,
+        55.3867,
+        55.5194,
+        55.6349,
+        55.7338,
+        55.8165,
+        55.8833,
+        55.9347,
+        55.9711,
+        55.9927,
+        56,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 96;
+      final index = math.min(distance.floor(), 95);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    return 56;
+  }
+
+  double _keyframes0PositionY(double frame) {
+    if (frame <= 0) return 8;
+    if (frame >= 30) return 8;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      const samples = <double>[
+        8,
+        9,
+        9.9997,
+        10.999,
+        11.9976,
+        12.9954,
+        13.9919,
+        14.9869,
+        15.9802,
+        16.9713,
+        17.9596,
+        18.945,
+        19.927,
+        20.9052,
+        21.8785,
+        22.8468,
+        23.8096,
+        24.7658,
+        25.7147,
+        26.6562,
+        27.5881,
+        28.5107,
+        29.4222,
+        30.3219,
+        31.2084,
+        32.0808,
+        32.9368,
+        33.7767,
+        34.5964,
+        35.3963,
+        36.1747,
+        36.9277,
+        37.6548,
+        38.3544,
+        39.0239,
+        39.6609,
+        40.2623,
+        40.8269,
+        41.3522,
+        41.8361,
+        42.2762,
+        42.6703,
+        43.0165,
+        43.3129,
+        43.5578,
+        43.75,
+        43.8882,
+        43.9718,
+        44,
+        43.9718,
+        43.8882,
+        43.75,
+        43.5578,
+        43.3129,
+        43.0165,
+        42.6703,
+        42.2762,
+        41.8361,
+        41.3522,
+        40.8269,
+        40.2623,
+        39.6609,
+        39.0239,
+        38.3544,
+        37.6548,
+        36.9277,
+        36.1747,
+        35.3963,
+        34.5964,
+        33.7767,
+        32.9368,
+        32.0808,
+        31.2084,
+        30.3219,
+        29.4222,
+        28.5107,
+        27.5881,
+        26.6562,
+        25.7147,
+        24.7658,
+        23.8096,
+        22.8468,
+        21.8785,
+        20.9052,
+        19.927,
+        18.945,
+        17.9596,
+        16.9713,
+        15.9802,
+        14.9869,
+        13.9919,
+        12.9954,
+        11.9976,
+        10.999,
+        9.9997,
+        9,
+        8,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 96;
+      final index = math.min(distance.floor(), 95);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    return 8;
+  }
+
+  static final Rect _ellipseRect0_0_0 = Rect.fromCenter(
+    center: Offset.zero,
+    width: 6,
+    height: 6,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress?.value ?? _fixedProgress;
+    final frame = math.min(29.999999, progress * _CurvedMotion._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawMovingDot0(canvas, frame, 1);
+
+    canvas.restore();
+  }
+
+  void _drawMovingDot0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    final posX = _keyframes0PositionX(frame);
+    final posY = _keyframes0PositionY(frame);
+    canvas.save();
+    canvas.translate(posX, posY);
+    // Group:
+    final fillPaint0_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.movingDotColor ?? const Color(0xffff0000),
+        layerOpacity * 1,
+      );
+    canvas.drawOval(_ellipseRect0_0_0, fillPaint0_0);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _CurvedMotionPainter oldDelegate) {
     return oldDelegate._fixedProgress != _fixedProgress ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||

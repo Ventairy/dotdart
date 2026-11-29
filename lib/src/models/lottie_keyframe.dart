@@ -13,7 +13,11 @@ class LottieScalarKeyframe {
     this.inX,
     this.inY,
     this.hold = false,
+    this.motionSamples = const [],
   });
+
+  /// Coordinates on this position axis at equal distances along the 2D motion path.
+  final List<double> motionSamples;
 
   /// Frame number at which this keyframe starts.
   final double time;

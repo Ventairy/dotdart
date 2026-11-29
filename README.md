@@ -199,6 +199,7 @@ opts out of both preferences.
 Lottie animations can use animated solid colors and linear or centered radial
 gradient fills with fixed endpoints and stop positions.
 
+Layers and shape groups follow curved position paths between keyframes.
 Shape groups can animate position, scale, and rotation. Rectangles can animate width and height while keeping their corners rounded,
 including multiple rectangles that share one fill. A rectangle repeater can
 space copies at a fixed interval and fade them from first to last.

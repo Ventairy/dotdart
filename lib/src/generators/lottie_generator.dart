@@ -419,7 +419,7 @@ class LottieGenerator {
           final keyframe = property.keyframes[index];
           final next = property.keyframes[index + 1];
           final end = keyframe.end ?? next.start;
-          if (keyframe.hold || end == keyframe.start) continue;
+          if (keyframe.hold || (end == keyframe.start && keyframe.motionSamples.isEmpty)) continue;
           if (keyframe.outX == null || keyframe.outY == null || keyframe.inX == null || keyframe.inY == null) {
             continue;
           }
@@ -872,7 +872,7 @@ class LottieGenerator {
       final next = keyframes[index + 1];
       b.writeln('    if (frame < ${_fmt(next.time)}) {');
       final end = current.end ?? next.start;
-      if (current.hold || end == current.start) {
+      if (current.hold || (end == current.start && current.motionSamples.isEmpty)) {
         b.writeln('      return ${_fmt(current.start)};');
         b.writeln('    }');
         continue;
@@ -895,7 +895,15 @@ class LottieGenerator {
       } else {
         b.writeln('      final eased = t;');
       }
-      b.writeln('      return ${_fmt(current.start)} + ${_fmt(end - current.start)} * eased;');
+      if (current.motionSamples.isEmpty) {
+        b.writeln('      return ${_fmt(current.start)} + ${_fmt(end - current.start)} * eased;');
+      } else {
+        final lastIndex = current.motionSamples.length - 1;
+        b.writeln('      const samples = <double>[${current.motionSamples.map(_fmt).join(', ')}];');
+        b.writeln('      final distance = eased.clamp(0.0, 1.0) * $lastIndex;');
+        b.writeln('      final index = math.min(distance.floor(), ${lastIndex - 1});');
+        b.writeln('      return samples[index] + (samples[index + 1] - samples[index]) * (distance - index);');
+      }
       b.writeln('    }');
     }
     b.writeln('    return ${_fmt(last.start)};');
@@ -913,8 +921,8 @@ class LottieGenerator {
       final next = keyframes[index + 1];
       final previousEnd = previous.end ?? current.start;
       final currentEnd = current.end ?? next.start;
-      final previousIsConstant = previous.hold || previousEnd == previous.start;
-      final currentIsConstant = current.hold || currentEnd == current.start;
+      final previousIsConstant = previous.hold || (previousEnd == previous.start && previous.motionSamples.isEmpty);
+      final currentIsConstant = current.hold || (currentEnd == current.start && current.motionSamples.isEmpty);
       if (previousIsConstant && currentIsConstant && previous.start == current.start) continue;
       compacted.add(current);
     }
@@ -3555,7 +3563,11 @@ class LottieGenerator {
 
     final value = animation.keyframes.first.start;
     for (final keyframe in animation.keyframes) {
-      if (keyframe.start != value || (keyframe.end != null && keyframe.end != value)) return true;
+      if (keyframe.motionSamples.isNotEmpty ||
+          keyframe.start != value ||
+          (keyframe.end != null && keyframe.end != value)) {
+        return true;
+      }
     }
     return false;
   }

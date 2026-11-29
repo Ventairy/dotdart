@@ -631,6 +631,39 @@ void main() {
       );
     });
 
+    test('when a group position has curved motion, it should preserve travel on an axis with matching endpoints', () {
+      final root = jsonDecode(_minimalLottie) as Map<String, Object?>;
+      final layer = (root['layers']! as List<Object?>).single! as Map<String, Object?>;
+      final group = (layer['shapes']! as List<Object?>).single! as Map<String, Object?>;
+      final transform = (group['it']! as List<Object?>).whereType<Map<String, Object?>>().singleWhere(
+        (item) => item['ty'] == 'tr',
+      );
+      transform['p'] = {
+        'a': 1,
+        'k': [
+          {
+            't': 0,
+            's': [8, 8],
+            'to': [0, 48],
+            'ti': [0, 48],
+          },
+          {
+            't': 30,
+            's': [56, 8],
+          },
+        ],
+      };
+      final parsed = LottieParser.parse(jsonEncode(root)).animation.layers.single;
+      final samples = parsed.shapeGroups.single.items
+          .whereType<LottieGroupTransform>()
+          .single
+          .animatedPositionY!
+          .keyframes
+          .first
+          .motionSamples;
+      expect(samples[samples.length ~/ 2], closeTo(44, 0.02));
+    });
+
     test('when layer and group positions use split axes, it should parse each scalar property independently', () {
       final root = jsonDecode(_minimalLottie) as Map<String, Object?>;
       final layer = (root['layers']! as List<Object?>).single! as Map<String, Object?>;

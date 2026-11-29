@@ -18,6 +18,8 @@ repository release.
 
 ## Animated paths
 
+`$Lotties.curvedMotion(width: 64)` draws a dot that follows an arch between two position keyframes.
+
 The path geometry example uses `$Lotties.pathMorph` with continuous playback.
 Its vertices and Bézier handles animate directly in the generated painter;
 it does not load or parse the source JSON at runtime.
