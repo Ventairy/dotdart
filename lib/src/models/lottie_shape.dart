@@ -113,6 +113,8 @@ class LottieEllipse extends LottieShape {
     required this.positionY,
     required this.width,
     required this.height,
+    this.animatedWidth,
+    this.animatedHeight,
     this.direction = 1,
   });
 
@@ -127,6 +129,10 @@ class LottieEllipse extends LottieShape {
 
   /// Total height.
   final double height;
+
+  final LottieAnimatedScalar? animatedWidth;
+  final LottieAnimatedScalar? animatedHeight;
+  bool get hasAnimatedSize => animatedWidth != null || animatedHeight != null;
 
   /// Drawing direction: 1 = clockwise, 3 = counter-clockwise.
   final int direction;

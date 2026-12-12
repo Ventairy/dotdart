@@ -75,6 +75,24 @@ const _minimalLottie = '''
 ''';
 
 void main() {
+  test('when ellipse size changes, it should preserve zero size, easing and independent axes', () {
+    final animation = LottieParser.parse(File('example/assets/lotties/ellipse_size.json').readAsStringSync()).animation;
+    final shapes = animation.layers.map((layer) => layer.shapeGroups.single.items.whereType<LottieEllipse>().single);
+    expect(
+      [
+        for (final shape in shapes)
+          (
+            shape.width,
+            shape.height,
+            shape.animatedWidth?.keyframes.first.outX,
+            shape.animatedWidth?.keyframes[1].start,
+            shape.animatedHeight?.keyframes[1].start,
+          ),
+      ],
+      [(0, 0, 0.4, 44, 44), (12, 44, null, 44, 12)],
+    );
+  });
+
   test('when a stroke has fixed dash lengths and an animated offset, it should retain both', () {
     final asset = File('example/assets/lotties/dashed_line.json');
     final layer = LottieParser.parse(asset.readAsStringSync()).animation.layers.single;
@@ -318,6 +336,24 @@ void main() {
           rect.animatedHeight!.keyframes.last.start,
         ),
         (90, 0.3, null, 4),
+      );
+    });
+
+    test('when resizing ellipses share a fill, it should report unsupported compound geometry', () {
+      final asset = File('example/assets/lotties/ellipse_size.json');
+      final root = jsonDecode(asset.readAsStringSync()) as Map<String, Object?>;
+      final layer = (root['layers']! as List<Object?>).first! as Map<String, Object?>;
+      final shapes = layer['shapes']! as List<Object?>;
+      shapes.insert(0, shapes.first);
+      expect(
+        () => LottieParser.parse(jsonEncode(root)),
+        throwsA(
+          isA<DotdartUnsupportedFeatureException>().having(
+            (error) => error.message,
+            'message',
+            contains('animated ellipse size'),
+          ),
+        ),
       );
     });
 

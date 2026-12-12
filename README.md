@@ -211,6 +211,10 @@ painters reuse path storage and interpolate directly, without parsing JSON or
 creating coordinate lists during playback. Animated paths combined with trim
 paths are not supported.
 
+Lottie ellipses with a fixed center and their own fill or stroke can animate
+width and height independently. Matching size keyframes compile to a single
+diameter calculation and a native Flutter circle.
+
 Lottie dashed strokes support positive, fixed dash and gap lengths and a fixed or animated offset.
 
 Supported trim paths preserve animated start, end, and offset values in the
