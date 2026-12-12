@@ -1,3 +1,8 @@
+## 0.17.0
+
+- Animate the width and height of individually painted Lottie ellipses with
+  fixed centers. Circles that grow or shrink use Flutter's native circle drawing.
+
 ## 0.16.0
 
 - Render Lottie dashed strokes with fixed dash and gap lengths and an animated

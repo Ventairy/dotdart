@@ -380,6 +380,10 @@ class LottieGenerator {
         for (final stroke in _layerShapes(layer).whereType<LottieStroke>())
           if (stroke.dashLengths.isNotEmpty) stroke.dashOffset,
         for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[rect.animatedWidth, rect.animatedHeight],
+        for (final ellipse in _layerShapes(layer).whereType<LottieEllipse>()) ...[
+          ellipse.animatedWidth,
+          ellipse.animatedHeight,
+        ],
         layer.opacity,
         layer.rotation,
         layer.positionX,
@@ -840,9 +844,12 @@ class LottieGenerator {
     }
   }
 
-  bool _hasUniformAnimatedScale(LottieGroupTransform transform) {
-    final x = transform.animatedScaleX?.keyframes;
-    final y = transform.animatedScaleY?.keyframes;
+  bool _hasUniformAnimatedScale(LottieGroupTransform transform) =>
+      _hasMatchingKeyframes(transform.animatedScaleX, transform.animatedScaleY);
+
+  bool _hasMatchingKeyframes(LottieAnimatedScalar? horizontal, LottieAnimatedScalar? vertical) {
+    final x = horizontal?.keyframes;
+    final y = vertical?.keyframes;
     if (x == null || y == null || x.length != y.length) return false;
     for (var i = 0; i < x.length; i++) {
       final a = x[i];
@@ -969,10 +976,15 @@ class LottieGenerator {
               b.writeln('  static final RRect $name = ${_rrectExpression(shape)};');
             }
           } else if (shape is LottieEllipse && directPaint) {
-            b.writeln(
-              '  static final Rect _ellipseRect${layerIndex}_${groupIndex}_$shapeIndex = '
-              '${_ellipseRectExpression(shape)};',
-            );
+            final name = '_ellipseRect${layerIndex}_${groupIndex}_$shapeIndex';
+            if (shape.hasAnimatedSize) {
+              _writeScalarKeyframes(b, '${name}Width', shape.animatedWidth, _curves);
+              if (!_hasMatchingKeyframes(shape.animatedWidth, shape.animatedHeight)) {
+                _writeScalarKeyframes(b, '${name}Height', shape.animatedHeight, _curves);
+              }
+            } else {
+              b.writeln('  static final Rect $name = ${_ellipseRectExpression(shape)};');
+            }
           }
         }
       }
@@ -2729,6 +2741,7 @@ class LottieGenerator {
           layerIndex,
           groupIndex,
           shapeIndex,
+          shape,
           shapeFill,
           shapeStroke,
           customizations,
@@ -3133,7 +3146,7 @@ class LottieGenerator {
   }
 
   bool _canUseCompoundFill({required LottieFill? fill, required List<LottieShape> shapes}) {
-    if (shapes case [LottieRect(hasAnimatedSize: true)]) return false;
+    if (shapes case [LottieRect(hasAnimatedSize: true)] || [LottieEllipse(hasAnimatedSize: true)]) return false;
     return fill != null && shapes.isNotEmpty && (fill.fillRule == 2 || shapes.length > 1);
   }
 
@@ -3246,6 +3259,7 @@ class LottieGenerator {
     int layerIndex,
     int groupIndex,
     int shapeIndex,
+    LottieEllipse ellipse,
     LottieFill? fill,
     LottieStroke? stroke,
     _CustomizationPlan customizations,
@@ -3255,7 +3269,20 @@ class LottieGenerator {
     if (fill == null && stroke == null) return;
 
     final suffix = '${groupIndex}_$shapeIndex';
-    final rectName = '_ellipseRect${layerIndex}_${groupIndex}_$shapeIndex';
+    final name = '_ellipseRect${layerIndex}_${groupIndex}_$shapeIndex';
+    final rectName = ellipse.hasAnimatedSize ? 'oval$suffix' : name;
+    final circle = _hasMatchingKeyframes(ellipse.animatedWidth, ellipse.animatedHeight);
+    final center = 'const Offset(${_fmt(ellipse.positionX)}, ${_fmt(ellipse.positionY)})';
+    if (ellipse.hasAnimatedSize) {
+      final width = ellipse.animatedWidth == null ? _fmt(ellipse.width) : '${name}Width(frame)';
+      if (circle) {
+        b.writeln('    final radius$suffix = $width / 2;');
+      } else {
+        final height = ellipse.animatedHeight == null ? _fmt(ellipse.height) : '${name}Height(frame)';
+        b.writeln('    final $rectName = Rect.fromCenter(center: $center, width: $width, height: $height);');
+      }
+    }
+    final draw = circle ? 'canvas.drawCircle($center, radius$suffix' : 'canvas.drawOval($rectName';
     final fillPaintName = 'fillPaint$suffix';
     final strokePaintName = 'strokePaint$suffix';
     if (fill != null) {
@@ -3263,7 +3290,7 @@ class LottieGenerator {
       final setup = _fillSetup(fill, customizations, 'layerOpacity * $opacity');
       b
         ..writeln('    final $fillPaintName = ${renderMode.fillPaint}$setup;')
-        ..writeln('    canvas.drawOval($rectName, $fillPaintName);');
+        ..writeln('    $draw, $fillPaintName);');
     }
 
     if (stroke != null) {
@@ -3275,9 +3302,16 @@ class LottieGenerator {
         '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
       );
       if (stroke.dashLengths.isEmpty) {
-        b.writeln('    canvas.drawOval($rectName, $strokePaintName);');
+        b.writeln('    $draw, $strokePaintName);');
       } else {
-        _writeStrokeDraw(b, stroke, '(Path()..addOval($rectName))', strokePaintName, staticGeometry: true);
+        final bounds = circle ? 'Rect.fromCircle(center: $center, radius: radius$suffix)' : rectName;
+        _writeStrokeDraw(
+          b,
+          stroke,
+          '(Path()..addOval($bounds))',
+          strokePaintName,
+          staticGeometry: !ellipse.hasAnimatedSize,
+        );
       }
     }
   }

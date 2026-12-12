@@ -12,6 +12,39 @@ import 'package:dotdart/src/parsers/lottie_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('when ellipse axes animate together, it should evaluate one diameter and draw a native circle', () {
+    final asset = File('example/assets/lotties/ellipse_size.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final source = LottieGenerator(animation, asset.path).generateWidgetClass();
+    expect(
+      source,
+      allOf(
+        contains('canvas.drawCircle(const Offset('),
+        contains('canvas.drawOval('),
+        isNot(contains('_ellipseRect0_0_0Height')),
+        isNot(contains('Path()')),
+        isNot(contains('saveLayer(')),
+      ),
+    );
+  });
+
+  test('when matching diameters ease differently, it should evaluate both ellipse axes', () {
+    const asset = '''
+    {
+      "v":"5.7.0","fr":30,"ip":0,"op":30,"w":50,"h":50,
+      "layers":[{"ty":4,"ip":0,"op":30,"ks":{},"shapes":[
+        {"ty":"el","p":{"k":[25,25]},"s":{"a":1,"k":[
+          {"t":0,"s":[8,8],"o":{"x":[0.2,0.8],"y":0},"i":{"x":0.8,"y":1}},
+          {"t":30,"s":[44,44]}
+        ]}},
+        {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100},"r":2}
+      ]}]
+    }
+    ''';
+    final source = LottieGenerator(LottieParser.parse(asset).animation, 'oval.json').generateWidgetClass();
+    expect(source, allOf(contains('Height(frame)'), contains('canvas.drawOval('), isNot(contains('drawCircle('))));
+  });
+
   test('when a stroke has dashes and an animated offset, it should cache metrics and evaluate the offset', () {
     final asset = File('example/assets/lotties/dashed_line.json');
     final animation = LottieParser.parse(asset.readAsStringSync()).animation;

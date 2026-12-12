@@ -231,6 +231,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 /// $Lotties.dashedLine(<params>);
 /// ```
 /// ```dart
+/// $Lotties.ellipseSize(<params>);
+/// ```
+/// ```dart
 /// $Lotties.groupMotion(<params>);
 /// ```
 /// ```dart
@@ -371,6 +374,33 @@ abstract final class $Lotties {
     bool respectDisableAnimations = true,
     DashedLineOverrides overrides = const DashedLineOverrides(),
   }) => _DashedLine(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
+  /// Builds the `EllipseSize` widget from `ellipseSize.json`.
+  static Widget ellipseSize({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    double? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    EllipseSizeOverrides overrides = const EllipseSizeOverrides(),
+  }) => _EllipseSize(
     key: key,
     width: width,
     height: height,
@@ -545,6 +575,7 @@ abstract final class $Lotties {
       height: height,
     ),
     'dashed_line.json' => dashedLine(key: key, width: width, height: height),
+    'ellipse_size.json' => ellipseSize(key: key, width: width, height: height),
     'group_motion.json' => groupMotion(key: key, width: width, height: height),
     'path_morph.json' => pathMorph(key: key, width: width, height: height),
     'pulse.json' => pulse(key: key, width: width, height: height),
@@ -13637,6 +13668,276 @@ class _DashedLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DashedLinePainter oldDelegate) {
+    return oldDelegate._fixedProgress != _fixedProgress ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate._animationProgress != _animationProgress ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `ellipse_size.json`.
+final class EllipseSizeOverrides {
+  /// Creates Lottie value overrides.
+  const EllipseSizeOverrides({this.color1, this.color2});
+
+  /// Replacement color for the `unnamed shape` Lottie layer.
+  final Color? color1;
+
+  /// Replacement color for the `unnamed shape` Lottie layer.
+  final Color? color2;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/ellipse_size.json`.
+///
+/// Renders a 2000ms animation
+/// (60 frames at 30.0Hz)
+/// on a 100×50 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _EllipseSize extends StatefulWidget {
+  const _EllipseSize({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const EllipseSizeOverrides(),
+  });
+
+  static const double _lottieWidth = 100;
+  static const double _lottieHeight = 50;
+  static const int _totalFrames = 60;
+  static const Duration _nativeDuration = Duration(milliseconds: 2000);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Fixed animation progress from 0 to 1.
+  final double? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final EllipseSizeOverrides overrides;
+
+  @override
+  State<_EllipseSize> createState() => _EllipseSizeState();
+}
+
+class _EllipseSizeState extends State<_EllipseSize>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_EllipseSize> {
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  double? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _EllipseSize._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _EllipseSize._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _EllipseSize._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _EllipseSizePainter(
+            animationProgress: widget.progress == null ? _controller : null,
+            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
+            canvasScaleX: width / _EllipseSize._lottieWidth,
+            canvasScaleY: height / _EllipseSize._lottieHeight,
+            canvasRect: Rect.fromLTWH(0, 0, width, height),
+            clip: widget.clip,
+            overrides: widget.overrides,
+          ),
+          size: Size(width, height),
+        ),
+      ),
+    );
+  }
+}
+
+class _EllipseSizePainter extends CustomPainter {
+  _EllipseSizePainter({
+    required this._fixedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  final double _fixedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double>? _animationProgress;
+
+  final bool clip;
+
+  final EllipseSizeOverrides overrides;
+
+  final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+
+  double _ellipseRect0_0_0Width(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 60) return 0;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = _transformCurve0(t);
+      return 0 + 44 * eased;
+    }
+    if (frame < 60) {
+      final t = (frame - 30) / 30;
+      final eased = t;
+      return 44 + -44 * eased;
+    }
+    return 0;
+  }
+
+  double _ellipseRect1_0_0Width(double frame) {
+    if (frame <= 0) return 12;
+    if (frame >= 60) return 12;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 12 + 32 * eased;
+    }
+    if (frame < 60) {
+      final t = (frame - 30) / 30;
+      final eased = t;
+      return 44 + -32 * eased;
+    }
+    return 12;
+  }
+
+  double _ellipseRect1_0_0Height(double frame) {
+    if (frame <= 0) return 44;
+    if (frame >= 60) return 44;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 44 + -32 * eased;
+    }
+    if (frame < 60) {
+      final t = (frame - 30) / 30;
+      final eased = t;
+      return 12 + 32 * eased;
+    }
+    return 44;
+  }
+
+  double _curve0T = double.nan;
+  double _curve0Value = 0;
+
+  double _transformCurve0(double t) {
+    if (t == _curve0T) return _curve0Value;
+    _curve0T = t;
+    return _curve0Value = const Cubic(0.4, 0, 0.6, 1).transform(t);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress?.value ?? _fixedProgress;
+    final frame = math.min(59.999999, progress * _EllipseSize._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _draw1(canvas, frame, 1);
+    _draw0(canvas, frame, 1);
+
+    canvas.restore();
+  }
+
+  void _draw0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    final radius0_0 = _ellipseRect0_0_0Width(frame) / 2;
+    final fillPaint0_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.color1 ?? const Color(0xff4d33e6),
+        layerOpacity * 1,
+      );
+    canvas.drawCircle(const Offset(25, 25), radius0_0, fillPaint0_0);
+  }
+
+  void _draw1(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    final oval0_0 = Rect.fromCenter(
+      center: const Offset(75, 25),
+      width: _ellipseRect1_0_0Width(frame),
+      height: _ellipseRect1_0_0Height(frame),
+    );
+    final fillPaint0_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.color2 ?? const Color(0xff1a99e6),
+        layerOpacity * 1,
+      );
+    canvas.drawOval(oval0_0, fillPaint0_0);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EllipseSizePainter oldDelegate) {
     return oldDelegate._fixedProgress != _fixedProgress ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||

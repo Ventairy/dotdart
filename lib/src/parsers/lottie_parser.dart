@@ -271,7 +271,7 @@ class LottieParser {
                 _requiresHierarchyForNestedStrokeScale(parsedTree))) {
           throw DotdartUnsupportedFeatureException('$path requires each repeated rectangle to own its fill.');
         }
-        _validateAnimatedRectangles(parsedTree, flattenedGroups, path: '$path.shapes');
+        _validateAnimatedSizes(parsedTree, flattenedGroups, path: '$path.shapes');
         shapeTree = parsedTree;
         shapeGroups.addAll(flattenedGroups);
       }
@@ -665,19 +665,21 @@ class LottieParser {
     _validateAnimatedNestedStrokeScale(root, path: path);
   }
 
-  static void _validateAnimatedRectangles(LottieGroup root, List<LottieGroup> groups, {required String path}) {
+  static void _validateAnimatedSizes(LottieGroup root, List<LottieGroup> groups, {required String path}) {
     late final needsHierarchy =
         !_hasExactFlattenedPaintOwnership(root, groups) || _requiresHierarchyForNestedStrokeScale(root);
     for (final group in groups) {
-      if (!group.items.whereType<LottieRect>().any((rect) => rect.hasAnimatedSize)) continue;
+      final ellipse = group.items.whereType<LottieEllipse>().any((shape) => shape.hasAnimatedSize);
+      if (!ellipse && !group.items.whereType<LottieRect>().any((rect) => rect.hasAnimatedSize)) continue;
       final geometry = group.items.where((item) => item is LottiePath || item is LottieEllipse || item is LottieRect);
       final rectangular = geometry.every((item) => item is LottieRect && item.direction == 1);
       if ((geometry.length == 1 || rectangular) && group.items.whereType<LottieTrimPath>().isEmpty && !needsHierarchy) {
         continue;
       }
+      final kind = ellipse ? 'ellipse' : 'rectangle';
       throw DotdartUnsupportedFeatureException(
-        '$path uses animated rectangle size with unsupported compound geometry, nested paints, or a trim path. '
-        'Place the rectangle and its paint in a separate shape layer.',
+        '$path uses animated $kind size with unsupported compound geometry, nested paints, or a trim path. '
+        'Place the $kind and its paint in a separate shape layer.',
       );
     }
   }
@@ -1073,11 +1075,15 @@ class LottieParser {
     final s = raw['s'] as Map<String, dynamic>? ?? {};
     final d = (raw['d'] as num?)?.toInt() ?? 1;
 
+    final width = s['a'] == 1 ? _parseAnimatedScalarFromArray(s, 0) : null;
+    final height = s['a'] == 1 ? _parseAnimatedScalarFromArray(s, 1) : null;
     return LottieEllipse(
       positionX: _staticValue(p, 0),
       positionY: _staticValue(p, 1),
-      width: _staticValue(s, 0),
-      height: _staticValue(s, 1),
+      width: width?.keyframes.first.start ?? _staticValue(s, 0),
+      height: height?.keyframes.first.start ?? _staticValue(s, 1),
+      animatedWidth: _hasChangingScalar(width) ? width : null,
+      animatedHeight: _hasChangingScalar(height) ? height : null,
       direction: d,
     );
   }

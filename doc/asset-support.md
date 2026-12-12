@@ -127,6 +127,7 @@ Supported:
 - reusable precomposition layers, with sizes on their layers or assets
 - a final fill shared by fixed paths and one rotating child group of fixed paths, including even-odd cutouts
 - nested shape groups with inherited fills and strokes and animated position, scale, and rotation
+- animated width and height for individually painted ellipses with fixed centers
 - animated rectangle width and height for individually painted rectangles or groups of clockwise rectangles sharing a fill, with
   fixed position and corner radius, including rounded rectangles
 - adjacent alpha and inverted-alpha mattes, where one layer's opacity reveals
@@ -184,6 +185,7 @@ Not supported:
   fill opacity. Use a layer opacity animation for a fade.
 - animated group anchor or opacity; move animated anchors
   to layers, or flatten or precompose groups that animate opacity
+- animated ellipse sizes combined with trim paths, shared compound shapes, or nested paints that require separate drawing operations
 - animated rectangle sizes combined with trim paths, mixed compound shapes, or layers
   that require nested paint compositing
 - trim paths spanning nested groups
