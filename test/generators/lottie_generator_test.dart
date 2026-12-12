@@ -12,6 +12,23 @@ import 'package:dotdart/src/parsers/lottie_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('when a stroke has dashes and an animated offset, it should cache metrics and evaluate the offset', () {
+    final asset = File('example/assets/lotties/dashed_line.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final generator = LottieGenerator(animation, asset.path);
+    expect(
+      (generator.requiresPathMetrics, generator.generateWidgetClass()),
+      allOf(
+        predicate<(bool, String)>((result) => result.$1),
+        predicate<(bool, String)>(
+          (result) =>
+              result.$2.contains('static final List<PathMetric> _dash0Metrics') &&
+              result.$2.contains('_dash0Offset(frame)'),
+        ),
+      ),
+    );
+  });
+
   test('when compiling color fills, it should cache the static shader and emit native animated colors', () {
     final animation = LottieParser.parse(File('example/assets/lotties/color_fills.json').readAsStringSync()).animation;
     final source = LottieGenerator(animation, 'color_fills.json').generateWidgetClass();

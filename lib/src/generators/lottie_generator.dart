@@ -27,6 +27,8 @@ class LottieGenerator {
   final String sourcePath;
 
   late final List<_CurveEntry> _curves = _extractCurves();
+  late final String _widgetSource = _generateWidgetClass();
+  final _dashedPaths = <({LottieStroke stroke, String path, bool staticGeometry}), String>{};
 
   /// Returns the constructor parameters of the generated widget.
   ///
@@ -95,7 +97,9 @@ class LottieGenerator {
   ///
   /// The returned string is not Dart-formatted — the caller (`NamespaceAssembler`)
   /// formats the combined file.
-  String generateWidgetClass() {
+  String generateWidgetClass() => _widgetSource;
+
+  String _generateWidgetClass() {
     final b = StringBuffer();
     final customizations = _customizations();
     _writeOverridesClass(b, customizations);
@@ -109,7 +113,10 @@ class LottieGenerator {
   String get widgetClassName => '_${Naming.widgetClassName(sourcePath)}';
 
   /// Whether the generated painter uses Flutter path metrics.
-  bool get requiresPathMetrics => _usesShape<LottieTrimPath>();
+  bool get requiresPathMetrics {
+    generateWidgetClass();
+    return _usesShape<LottieTrimPath>() || _dashedPaths.isNotEmpty;
+  }
 
   /// Whether generated static paths use affine transform matrices.
   bool get requiresTypedData {
@@ -370,6 +377,8 @@ class LottieGenerator {
       final layer = entry.layer;
       final properties = <LottieAnimatedScalar?>[
         for (final fill in _layerShapes(layer).whereType<LottieFill>()) fill.palette?.timing,
+        for (final stroke in _layerShapes(layer).whereType<LottieStroke>())
+          if (stroke.dashLengths.isNotEmpty) stroke.dashOffset,
         for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[rect.animatedWidth, rect.animatedHeight],
         layer.opacity,
         layer.rotation,
@@ -744,6 +753,8 @@ class LottieGenerator {
         renderMode: _LottieRenderMode.erase,
       );
     }
+
+    if (_dashedPaths.isNotEmpty) _writeDashHelpers(b);
 
     // ── shouldRepaint ──
     b.writeln('  @override');
@@ -2545,7 +2556,13 @@ class LottieGenerator {
           '..strokeWidth = ${_fmt(stroke.width)}..strokeCap = ${_lineCap(stroke.lineCap)}'
           '..strokeJoin = ${_lineJoin(stroke.lineJoin)};',
         );
-        b.writeln('    canvas.drawPath($pathName, treeStrokePaint${groupId}_${entry.itemIndex});');
+        _writeStrokeDraw(
+          b,
+          stroke,
+          pathName,
+          'treeStrokePaint${groupId}_${entry.itemIndex}',
+          staticGeometry: !animated,
+        );
       case _:
         throw StateError('Unsupported hierarchical Lottie paint: ${entry.paint.runtimeType}.');
     }
@@ -3107,12 +3124,11 @@ class LottieGenerator {
       final join = _lineJoin(stroke.lineJoin);
       final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
       final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln(
-          '    final trimStrokePaint$suffix = $strokePaint..color = $colorRef'
-          '..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-        )
-        ..writeln('    canvas.drawPath($pathName, trimStrokePaint$suffix);');
+      b.writeln(
+        '    final trimStrokePaint$suffix = $strokePaint..color = $colorRef'
+        '..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
+      );
+      _writeStrokeDraw(b, stroke, pathName, 'trimStrokePaint$suffix', staticGeometry: false);
     }
   }
 
@@ -3171,7 +3187,7 @@ class LottieGenerator {
       '    final $paintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
     );
 
-    b.writeln('    canvas.drawPath($pathName, $paintName);');
+    _writeStrokeDraw(b, stroke, pathName, paintName, staticGeometry: !animated);
   }
 
   void _writeDrawRect(
@@ -3208,11 +3224,20 @@ class LottieGenerator {
       final join = _lineJoin(stroke.lineJoin);
       final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
       final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln(
-          '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-        )
-        ..writeln('    canvas.drawRRect($bodyName, $strokePaintName);');
+      b.writeln(
+        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
+      );
+      if (stroke.dashLengths.isEmpty) {
+        b.writeln('    canvas.drawRRect($bodyName, $strokePaintName);');
+      } else {
+        _writeStrokeDraw(
+          b,
+          stroke,
+          '(Path()..addRRect($bodyName))',
+          strokePaintName,
+          staticGeometry: !rect.hasAnimatedSize,
+        );
+      }
     }
   }
 
@@ -3246,11 +3271,14 @@ class LottieGenerator {
       final join = _lineJoin(stroke.lineJoin);
       final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
       final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln(
-          '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-        )
-        ..writeln('    canvas.drawOval($rectName, $strokePaintName);');
+      b.writeln(
+        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
+      );
+      if (stroke.dashLengths.isEmpty) {
+        b.writeln('    canvas.drawOval($rectName, $strokePaintName);');
+      } else {
+        _writeStrokeDraw(b, stroke, '(Path()..addOval($rectName))', strokePaintName, staticGeometry: true);
+      }
     }
   }
 
@@ -3294,13 +3322,114 @@ class LottieGenerator {
       final join = _lineJoin(stroke.lineJoin);
       final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
       final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln(
-          '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-        )
-        ..writeln('    canvas.drawPath($pathName, $strokePaintName);');
+      b.writeln(
+        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
+      );
+      _writeStrokeDraw(b, stroke, pathName, strokePaintName, staticGeometry: !path.hasAnimatedGeometry);
     }
   }
+
+  void _writeStrokeDraw(
+    StringBuffer b,
+    LottieStroke stroke,
+    String path,
+    String paint, {
+    required bool staticGeometry,
+  }) {
+    if (stroke.dashLengths.isEmpty) {
+      b.writeln('    canvas.drawPath($path, $paint);');
+      return;
+    }
+    final key = (stroke: stroke, path: path, staticGeometry: staticGeometry);
+    final name = _dashedPaths.putIfAbsent(key, () => '_dash${_dashedPaths.length}');
+    final reference = staticGeometry
+        ? (_hasAnimatedValue(stroke.dashOffset) ? '$name(frame)' : name)
+        : '$name($path.computeMetrics(), frame)';
+    b.writeln('    canvas.drawPath($reference, $paint);');
+  }
+
+  void _writeDashHelpers(StringBuffer b) {
+    for (final MapEntry(key: geometry, value: name) in _dashedPaths.entries) {
+      final stroke = geometry.stroke;
+      final lengths = stroke.dashLengths;
+      final ranges = <double>[];
+      var cycle = 0.0;
+      for (var index = 0; index < lengths.length; index += 2) {
+        final end = cycle + lengths[index];
+        ranges.addAll([cycle, end]);
+        cycle = end + lengths[index + 1];
+      }
+      final offset = stroke.dashOffset;
+      final animatedOffset = _hasAnimatedValue(offset);
+      final pattern = 'const <double>[${ranges.map(_dashLiteral).join(', ')}]';
+      final period = _dashLiteral(cycle);
+
+      if (animatedOffset) _writeScalarKeyframes(b, '${name}Offset', offset, _curves);
+      if (geometry.staticGeometry && !animatedOffset) {
+        final phase = _dashLiteral(_staticScalarValue(offset, fallback: 0) % cycle);
+        b.writeln(
+          '  static final Path $name = _buildDashes( '
+          'Path(), ${geometry.path}.computeMetrics(), $pattern, $period, $phase);',
+        );
+        continue;
+      }
+
+      b.writeln('  final Path ${name}Buffer = Path();');
+      if (geometry.staticGeometry) {
+        b.writeln(
+          '  static final List<PathMetric> ${name}Metrics = '
+          '${geometry.path}.computeMetrics().toList(growable: false);',
+        );
+        b.writeln('  double ${name}Phase = double.nan;');
+        b.writeln('  Path $name(double frame) {');
+        b.writeln('    final phase = ${name}Offset(frame) % $period;');
+        b.writeln('    if (phase == ${name}Phase) return ${name}Buffer;');
+        b.writeln('    ${name}Phase = phase;');
+      } else {
+        b.writeln('  Path $name(Iterable<PathMetric> metrics, double frame) {');
+        final phase = animatedOffset
+            ? '${name}Offset(frame) % $period'
+            : _dashLiteral(_staticScalarValue(offset, fallback: 0) % cycle);
+        b.writeln('    final phase = $phase;');
+      }
+      final metrics = geometry.staticGeometry ? '${name}Metrics' : 'metrics';
+      b.writeln('    return _buildDashes(${name}Buffer..reset(), $metrics, $pattern, $period, phase);');
+      b.writeln('  }');
+      b.writeln();
+    }
+
+    b.writeln('''
+  static Path _buildDashes(
+    Path result,
+    Iterable<PathMetric> metrics,
+    List<double> ranges,
+    double period,
+    double phase,
+  ) {
+    for (final metric in metrics) {
+      final length = metric.length;
+      var base = -phase;
+      while (base < length) {
+        for (var index = 0; index < ranges.length; index += 2) {
+          final start = math.max<double>(0, base + ranges[index]);
+          if (start >= length) break;
+          final end = math.min(length, base + ranges[index + 1]);
+          if (end > start) {
+            result.addPath(metric.extractPath(start, end), Offset.zero);
+          }
+        }
+        final next = base + period;
+        if (next <= base) break;
+        base = next;
+      }
+    }
+    return result;
+  }
+''');
+  }
+
+  // Keep full precision so small positive intervals never round to zero.
+  String _dashLiteral(double value) => value.toString().replaceFirst(RegExp(r'\.0$'), '');
 
   // ── Helpers ──
 

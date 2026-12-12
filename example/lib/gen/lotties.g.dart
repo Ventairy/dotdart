@@ -228,6 +228,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 /// $Lotties.curvedMotion(<params>);
 /// ```
 /// ```dart
+/// $Lotties.dashedLine(<params>);
+/// ```
+/// ```dart
 /// $Lotties.groupMotion(<params>);
 /// ```
 /// ```dart
@@ -341,6 +344,33 @@ abstract final class $Lotties {
     bool respectDisableAnimations = true,
     CurvedMotionOverrides overrides = const CurvedMotionOverrides(),
   }) => _CurvedMotion(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
+  /// Builds the `DashedLine` widget from `dashedLine.json`.
+  static Widget dashedLine({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    double? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    DashedLineOverrides overrides = const DashedLineOverrides(),
+  }) => _DashedLine(
     key: key,
     width: width,
     height: height,
@@ -514,6 +544,7 @@ abstract final class $Lotties {
       width: width,
       height: height,
     ),
+    'dashed_line.json' => dashedLine(key: key, width: width, height: height),
     'group_motion.json' => groupMotion(key: key, width: width, height: height),
     'path_morph.json' => pathMorph(key: key, width: width, height: height),
     'pulse.json' => pulse(key: key, width: width, height: height),
@@ -13352,6 +13383,260 @@ class _CurvedMotionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CurvedMotionPainter oldDelegate) {
+    return oldDelegate._fixedProgress != _fixedProgress ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate._animationProgress != _animationProgress ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `dashed_line.json`.
+final class DashedLineOverrides {
+  /// Creates Lottie value overrides.
+  const DashedLineOverrides({this.dashedLineColor});
+
+  /// Replacement color for the `Dashed line` Lottie layer.
+  final Color? dashedLineColor;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/dashed_line.json`.
+///
+/// Renders a 1000ms animation
+/// (60 frames at 60.0Hz)
+/// on a 80×24 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _DashedLine extends StatefulWidget {
+  const _DashedLine({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const DashedLineOverrides(),
+  });
+
+  static const double _lottieWidth = 80;
+  static const double _lottieHeight = 24;
+  static const int _totalFrames = 60;
+  static const Duration _nativeDuration = Duration(milliseconds: 1000);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Fixed animation progress from 0 to 1.
+  final double? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final DashedLineOverrides overrides;
+
+  @override
+  State<_DashedLine> createState() => _DashedLineState();
+}
+
+class _DashedLineState extends State<_DashedLine>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_DashedLine> {
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  double? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _DashedLine._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _DashedLine._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _DashedLine._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _DashedLinePainter(
+            animationProgress: widget.progress == null ? _controller : null,
+            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
+            canvasScaleX: width / _DashedLine._lottieWidth,
+            canvasScaleY: height / _DashedLine._lottieHeight,
+            canvasRect: Rect.fromLTWH(0, 0, width, height),
+            clip: widget.clip,
+            overrides: widget.overrides,
+          ),
+          size: Size(width, height),
+        ),
+      ),
+    );
+  }
+}
+
+class _DashedLinePainter extends CustomPainter {
+  _DashedLinePainter({
+    required this._fixedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  final double _fixedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double>? _animationProgress;
+
+  final bool clip;
+
+  final DashedLineOverrides overrides;
+
+  final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
+  static final Path __path0_0_0 = Path()
+    ..moveTo(4, 12)
+    ..cubicTo(4, 12, 76, 12, 76, 12);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress?.value ?? _fixedProgress;
+    final frame = math.min(59.999999, progress * _DashedLine._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawDashedLine0(canvas, frame, 1);
+
+    canvas.restore();
+  }
+
+  void _drawDashedLine0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    final strokePaint0_0 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.dashedLineColor ?? const Color(0xff000000),
+        layerOpacity * 1,
+      )
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawPath(_dash0(frame), strokePaint0_0);
+  }
+
+  double _dash0Offset(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 60) return 10;
+    if (frame < 60) {
+      final t = frame / 60;
+      final eased = t;
+      return 0 + 10 * eased;
+    }
+    return 10;
+  }
+
+  final Path _dash0Buffer = Path();
+  static final List<PathMetric> _dash0Metrics = __path0_0_0
+      .computeMetrics()
+      .toList(growable: false);
+  double _dash0Phase = double.nan;
+  Path _dash0(double frame) {
+    final phase = _dash0Offset(frame) % 20;
+    if (phase == _dash0Phase) return _dash0Buffer;
+    _dash0Phase = phase;
+    return _buildDashes(
+      _dash0Buffer..reset(),
+      _dash0Metrics,
+      const <double>[0, 10],
+      20,
+      phase,
+    );
+  }
+
+  static Path _buildDashes(
+    Path result,
+    Iterable<PathMetric> metrics,
+    List<double> ranges,
+    double period,
+    double phase,
+  ) {
+    for (final metric in metrics) {
+      final length = metric.length;
+      var base = -phase;
+      while (base < length) {
+        for (var index = 0; index < ranges.length; index += 2) {
+          final start = math.max<double>(0, base + ranges[index]);
+          if (start >= length) break;
+          final end = math.min(length, base + ranges[index + 1]);
+          if (end > start) {
+            result.addPath(metric.extractPath(start, end), Offset.zero);
+          }
+        }
+        final next = base + period;
+        if (next <= base) break;
+        base = next;
+      }
+    }
+    return result;
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedLinePainter oldDelegate) {
     return oldDelegate._fixedProgress != _fixedProgress ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||

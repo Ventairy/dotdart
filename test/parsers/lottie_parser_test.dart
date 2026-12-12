@@ -75,6 +75,19 @@ const _minimalLottie = '''
 ''';
 
 void main() {
+  test('when a stroke has fixed dash lengths and an animated offset, it should retain both', () {
+    final asset = File('example/assets/lotties/dashed_line.json');
+    final layer = LottieParser.parse(asset.readAsStringSync()).animation.layers.single;
+    final stroke = layer.shapeGroups.expand((group) => group.items).whereType<LottieStroke>().single;
+    expect(
+      [stroke.dashLengths, stroke.dashOffset?.keyframes.map((frame) => frame.start).toList()],
+      [
+        [10, 10],
+        [0, 10],
+      ],
+    );
+  });
+
   group('LottieParser', () {
     test('when a gradient has independent opacity stops, it should merge them into its color stops', () {
       final animation = LottieParser.parse(File('example/assets/lotties/color_fills.json').readAsStringSync())

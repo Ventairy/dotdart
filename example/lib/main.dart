@@ -127,6 +127,10 @@ class _DotdartExamplePageState extends State<DotdartExamplePage> with WidgetsBin
           ),
           const SizedBox(height: 16),
           _ExampleCard(
+            label: 'Animated Lottie stroke dashes',
+            child: $Lotties.dashedLine(width: 120, playback: LottiePlayback.loop),
+          ),
+          _ExampleCard(
             label: 'Animated Lottie trim path',
             child: $Lotties.trimPath(
               width: 100,

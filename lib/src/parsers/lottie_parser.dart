@@ -897,7 +897,7 @@ class LottieParser {
       case 'gf':
         return _LottieFillParser.parse(raw, path: path);
       case 'st':
-        return _parseStroke(raw);
+        return _parseStroke(raw, path: path);
       case 'tm':
         return _parseTrimPath(raw, path: path);
       case 'tr':
@@ -1098,12 +1098,48 @@ class LottieParser {
     );
   }
 
-  static LottieStroke _parseStroke(Map<String, dynamic> raw) {
+  static LottieStroke _parseStroke(Map<String, dynamic> raw, {required String path}) {
     final c = raw['c'] as Map<String, dynamic>? ?? {};
     final o = raw['o'] as Map<String, dynamic>? ?? {};
     final w = raw['w'] as Map<String, dynamic>? ?? {};
     final lc = (raw['lc'] as num?)?.toInt() ?? 1;
     final lj = (raw['lj'] as num?)?.toInt() ?? 1;
+
+    final lengths = <double>[];
+    LottieAnimatedScalar? offset;
+    final dashes = _optionalList(raw['d'], path: '$path.d');
+    for (var index = 0; index < dashes.length; index++) {
+      final dashPath = '$path.d[$index]';
+      final dash = _requiredMap(dashes[index], path: dashPath);
+      final value = _requiredMap(dash['v'], path: '$dashPath.v');
+      if (dash['n'] == 'o') {
+        if (offset != null) {
+          throw DotdartInvalidLottieException('Expected a single dash offset at $dashPath.');
+        }
+        offset = _parseAnimatedScalar(value);
+        if (!offset.staticValue.isFinite ||
+            offset.keyframes.any((frame) => !frame.start.isFinite || frame.end?.isFinite == false)) {
+          throw DotdartInvalidLottieException('Expected a finite dash offset at $dashPath.');
+        }
+        continue;
+      }
+      final expected = lengths.length.isEven ? 'd' : 'g';
+      if (dash['n'] != expected) {
+        throw DotdartUnsupportedFeatureException('$dashPath must alternate dash and gap lengths.');
+      }
+      if (value['a'] == 1) {
+        throw DotdartUnsupportedFeatureException('$dashPath uses an animated dash or gap length.');
+      }
+      final length = _parseAnimatedScalar(value).staticValue;
+      if (!length.isFinite || length <= 0) {
+        throw DotdartUnsupportedFeatureException('$dashPath must have a finite, positive dash or gap length.');
+      }
+      lengths.add(length);
+    }
+    if (lengths.length == 1) lengths.add(lengths.single);
+    if (lengths.length.isOdd || !lengths.fold<double>(0, (sum, length) => sum + length).isFinite) {
+      throw DotdartUnsupportedFeatureException('$path.d must contain complete dash and gap pairs with finite length.');
+    }
 
     final color = _staticColor(c);
     return LottieStroke(
@@ -1115,6 +1151,8 @@ class LottieParser {
       width: _staticValue(w, 0),
       lineCap: lc,
       lineJoin: lj,
+      dashLengths: List.unmodifiable(lengths),
+      dashOffset: offset,
     );
   }
 

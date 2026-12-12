@@ -118,6 +118,8 @@ displaying many large icons with shadows.
 Supported:
 
 - shape layers with groups, paths, rectangles, ellipses, fills, and strokes
+- dashed strokes with positive, fixed dash and gap lengths and a fixed or
+  animated offset
 - animated solid fill colors, and linear or centered radial gradient fills with
   fixed endpoints and stop positions. Stop colors and transparency can change
   together using shared easing. Put the gradient fill in the same group as its
@@ -190,6 +192,7 @@ Not supported:
   scaled nested geometry; flatten the affected groups before exporting
 - partial group opacity across multiple draws or nested paint stacks that require
   atomic compositing; flatten or precompose the affected group before exporting
+- animated or zero-length dashes and gaps
 - multiple trim-path modifiers in one shape group
 - path keyframes that change the vertex count or open or closed status
 - trim paths combined with animated path geometry or reversed shape direction
