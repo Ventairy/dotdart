@@ -165,7 +165,7 @@ class LottieFill extends LottieShape {
   final LottieFillPalette? palette;
 }
 
-/// A solid stroke (`ty: "st"`).
+/// A stroke (`ty: "st"`).
 class LottieStroke extends LottieShape {
   const LottieStroke({
     required this.colorR,
@@ -176,6 +176,8 @@ class LottieStroke extends LottieShape {
     required this.width,
     this.lineCap = 1,
     this.lineJoin = 1,
+    this.dashLengths = const [],
+    this.dashOffset,
   });
 
   /// Red component (0.0–1.0).
@@ -201,6 +203,12 @@ class LottieStroke extends LottieShape {
 
   /// Line join: 1 = miter, 2 = round, 3 = bevel.
   final int lineJoin;
+
+  /// Alternating dash and gap lengths in local coordinates.
+  final List<double> dashLengths;
+
+  /// Distance into the dash pattern at the start of each contour.
+  final LottieAnimatedScalar? dashOffset;
 }
 
 /// A trim-path modifier (`ty: "tm"`).

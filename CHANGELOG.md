@@ -1,3 +1,11 @@
+## 0.16.0
+
+- Render Lottie dashed strokes with fixed dash and gap lengths and an animated
+  or fixed offset.
+- **Migration:** For dashed strokes with animated or zero-length dashes or gaps,
+  export positive, fixed lengths or draw the dashes as paths. These strokes
+  previously rendered as solid lines.
+
 ## 0.15.1
 
 - Preserve curved motion between Lottie position keyframes on layers and shape groups.

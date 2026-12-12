@@ -69,6 +69,26 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - name: Provide unzip for Flutter setup on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if command -v unzip >/dev/null 2>&1; then
+            exit 0
+          fi
+          # Git for Windows removed unzip. The system tar.exe can extract ZIP archives.
+          tools_dir="$(cygpath -u "$RUNNER_TEMP")/dotdart-tools"
+          mkdir -p "$tools_dir"
+          cat > "$tools_dir/unzip" <<'EOF'
+          #!/usr/bin/env bash
+          if [[ $# != 5 || $1 != -q || $2 != -o || $4 != -d ]]; then
+            echo "Expected unzip -q -o archive -d directory" >&2
+            exit 2
+          fi
+          exec "$(cygpath --sysdir)/tar.exe" -xf "$3" -C "$5"
+          EOF
+          chmod +x "$tools_dir/unzip"
+          cygpath -w "$tools_dir" >> "$GITHUB_PATH"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

@@ -211,6 +211,8 @@ painters reuse path storage and interpolate directly, without parsing JSON or
 creating coordinate lists during playback. Animated paths combined with trim
 paths are not supported.
 
+Lottie dashed strokes support positive, fixed dash and gap lengths and a fixed or animated offset.
+
 Supported trim paths preserve animated start, end, and offset values in the
 default drawing direction, including parallel and sequential handling when one
 shape group contains multiple paths.
