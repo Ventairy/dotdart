@@ -7,6 +7,12 @@ typedef LottiePalettePose = ({List<int> start, List<int> end});
 class LottieFillPalette {
   const LottieFillPalette({required this.poses, required this.timing, required this.stops, this.geometry});
 
+  /// Initial RGBA channels used to group color overrides.
+  List<double> get initialColor {
+    final argb = poses.first.start.first;
+    return [((argb >> 16) & 255) / 255, ((argb >> 8) & 255) / 255, (argb & 255) / 255, (argb >> 24) / 255];
+  }
+
   final List<LottiePalettePose> poses;
   final LottieAnimatedScalar timing;
   final List<double> stops;

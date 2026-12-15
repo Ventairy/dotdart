@@ -75,6 +75,14 @@ const _minimalLottie = '''
 ''';
 
 void main() {
+  test('when a stroke changes color, it should retain its colors and default missing paint opacity to 100', () {
+    final asset = File('example/assets/lotties/color_stroke.json');
+    final layers = LottieParser.parse(asset.readAsStringSync()).animation.layers;
+    final stroke = layers.first.shapeGroups.single.items.whereType<LottieStroke>().single;
+    final fill = layers.last.shapeGroups.single.items.whereType<LottieFill>().single;
+    expect([stroke.opacity, fill.opacity, stroke.colorR, stroke.colorB], [100, 100, 1, 0]);
+  });
+
   test('when ellipse size changes, it should preserve zero size, easing and independent axes', () {
     final animation = LottieParser.parse(File('example/assets/lotties/ellipse_size.json').readAsStringSync()).animation;
     final shapes = animation.layers.map((layer) => layer.shapeGroups.single.items.whereType<LottieEllipse>().single);

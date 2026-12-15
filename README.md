@@ -196,8 +196,10 @@ Automatic playback pauses when either the platform's Reduce Motion preference
 or disabled-animation setting is active. `respectDisableAnimations: false`
 opts out of both preferences.
 
-Lottie animations can use animated solid colors and linear or centered radial
-gradient fills with fixed endpoints and stop positions.
+Lottie animations can change solid fill and stroke colors over time, including
+on strokes with trim paths. Fills and strokes default to full opacity when the
+export omits opacity. Linear and centered radial gradient fills support fixed
+endpoints and stop positions.
 
 Layers and shape groups follow curved position paths between keyframes.
 Shape groups can animate position, scale, and rotation. Rectangles can animate width and height while keeping their corners rounded,

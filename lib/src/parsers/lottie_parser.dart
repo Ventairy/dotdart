@@ -895,7 +895,7 @@ class LottieParser {
         return _parseEllipse(raw);
       case 'fl':
         if ((raw['c'] as Map<String, dynamic>?)?['a'] == 1) return _LottieFillParser.parse(raw, path: path);
-        return _parseFill(raw);
+        return _parseFill(raw, path: path);
       case 'gf':
         return _LottieFillParser.parse(raw, path: path);
       case 'st':
@@ -1088,9 +1088,8 @@ class LottieParser {
     );
   }
 
-  static LottieFill _parseFill(Map<String, dynamic> raw) {
+  static LottieFill _parseFill(Map<String, dynamic> raw, {required String path}) {
     final c = raw['c'] as Map<String, dynamic>? ?? {};
-    final o = raw['o'] as Map<String, dynamic>? ?? {};
     final r = (raw['r'] as num?)?.toInt() ?? 1;
 
     final color = _staticColor(c);
@@ -1099,14 +1098,13 @@ class LottieParser {
       colorG: color[1],
       colorB: color[2],
       colorA: color[3],
-      opacity: _staticValue(o, 0),
+      opacity: _staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
       fillRule: r,
     );
   }
 
   static LottieStroke _parseStroke(Map<String, dynamic> raw, {required String path}) {
     final c = raw['c'] as Map<String, dynamic>? ?? {};
-    final o = raw['o'] as Map<String, dynamic>? ?? {};
     final w = raw['w'] as Map<String, dynamic>? ?? {};
     final lc = (raw['lc'] as num?)?.toInt() ?? 1;
     final lj = (raw['lj'] as num?)?.toInt() ?? 1;
@@ -1147,13 +1145,15 @@ class LottieParser {
       throw DotdartUnsupportedFeatureException('$path.d must contain complete dash and gap pairs with finite length.');
     }
 
-    final color = _staticColor(c);
+    final palette = c['a'] == 1 ? _LottieFillParser.parsePalette(raw, path: path) : null;
+    final color = palette?.initialColor ?? _staticColor(c);
     return LottieStroke(
+      palette: palette,
       colorR: color[0],
       colorG: color[1],
       colorB: color[2],
       colorA: color[3],
-      opacity: _staticValue(o, 0),
+      opacity: _staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
       width: _staticValue(w, 0),
       lineCap: lc,
       lineJoin: lj,

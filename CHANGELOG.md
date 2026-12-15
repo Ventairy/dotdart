@@ -1,3 +1,8 @@
+## 0.18.0
+
+- Animate solid Lottie stroke colors, including strokes with trim paths.
+- Use full opacity when a Lottie fill or stroke omits its opacity.
+
 ## 0.17.0
 
 - Animate the width and height of individually painted Lottie ellipses with
