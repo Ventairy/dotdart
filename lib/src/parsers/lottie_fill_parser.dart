@@ -3,6 +3,20 @@ part of 'lottie_parser.dart';
 /// Normalizes independently positioned opacity and RGB stops before emission.
 abstract final class _LottieFillParser {
   static LottieFill parse(Map<String, dynamic> raw, {required String path}) {
+    final palette = parsePalette(raw, path: path);
+    final color = palette.initialColor;
+    return LottieFill(
+      colorR: color[0],
+      colorG: color[1],
+      colorB: color[2],
+      colorA: color[3],
+      opacity: LottieParser._staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
+      fillRule: raw['r'] as int? ?? 1,
+      palette: palette,
+    );
+  }
+
+  static LottieFillPalette parsePalette(Map<String, dynamic> raw, {required String path}) {
     final gradient = raw['ty'] == 'gf';
     final data = gradient ? LottieParser._requiredMap(raw['g'], path: '$path.g') : null;
     final count = data?['p'];
@@ -86,20 +100,11 @@ abstract final class _LottieFillParser {
       poses.add((start: colors(property['k'], '$colorPath.k'), end: const []));
     }
     final geometry = gradient ? _geometry(raw, path) : null;
-    final first = poses.first.start.first;
-    return LottieFill(
-      colorR: ((first >> 16) & 255) / 255,
-      colorG: ((first >> 8) & 255) / 255,
-      colorB: (first & 255) / 255,
-      colorA: (first >> 24) / 255,
-      opacity: LottieParser._staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
-      fillRule: raw['r'] as int? ?? 1,
-      palette: LottieFillPalette(
-        poses: poses,
-        timing: LottieAnimatedScalar(animated: times.length > 1, keyframes: times),
-        stops: layout ?? const [],
-        geometry: geometry,
-      ),
+    return LottieFillPalette(
+      poses: poses,
+      timing: LottieAnimatedScalar(animated: times.length > 1, keyframes: times),
+      stops: layout ?? const [],
+      geometry: geometry,
     );
   }
 

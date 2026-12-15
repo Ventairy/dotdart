@@ -184,6 +184,7 @@ class LottieStroke extends LottieShape {
     this.lineJoin = 1,
     this.dashLengths = const [],
     this.dashOffset,
+    this.palette,
   });
 
   /// Red component (0.0–1.0).
@@ -200,6 +201,9 @@ class LottieStroke extends LottieShape {
 
   /// Opacity (0–100).
   final double opacity;
+
+  /// Color keyframes for an animated solid stroke.
+  final LottieFillPalette? palette;
 
   /// Stroke width.
   final double width;

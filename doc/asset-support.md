@@ -120,7 +120,9 @@ Supported:
 - shape layers with groups, paths, rectangles, ellipses, fills, and strokes
 - dashed strokes with positive, fixed dash and gap lengths and a fixed or
   animated offset
-- animated solid fill colors, and linear or centered radial gradient fills with
+- animated solid fill and stroke colors with shared easing across color channels.
+  Omitted fill and stroke opacity defaults to 100%.
+- linear or centered radial gradient fills with
   fixed endpoints and stop positions. Stop colors and transparency can change
   together using shared easing. Put the gradient fill in the same group as its
   shapes. Gradient fills keep their exported colors.

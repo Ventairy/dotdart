@@ -28,6 +28,7 @@ class LottieGenerator {
 
   late final List<_CurveEntry> _curves = _extractCurves();
   late final String _widgetSource = _generateWidgetClass();
+  final _heldTrimTimes = <String, double>{};
   final _dashedPaths = <({LottieStroke stroke, String path, bool staticGeometry}), String>{};
 
   /// Returns the constructor parameters of the generated widget.
@@ -357,16 +358,59 @@ class LottieGenerator {
     return '$candidate$suffix';
   }
 
-  late final Map<LottieFill, int> _paletteIds = {
-    for (final entry in {
-      for (final layer in _renderLayers)
-        if (!_isDefinitelyEmptyLayer(layer))
-          ..._layerShapes(layer.layer).whereType<LottieFill>().where((fill) => fill.palette != null),
-    }.indexed)
-      entry.$2: entry.$1,
+  LottieFillPalette? _paletteOf(LottieShape shape) => switch (shape) {
+    LottieFill(:final palette) || LottieStroke(:final palette) => palette,
+    _ => null,
   };
 
-  late final bool requiresGradient = _paletteIds.keys.any((fill) => fill.palette!.geometry != null);
+  late final _PalettePlan _palettes = _planPalettes();
+
+  _PalettePlan _planPalettes() {
+    final ids = <LottieFillPalette, int>{};
+    final unique = <LottieFillPalette>[];
+    final shared = <int>{};
+    final solidIds = <String, int>{};
+    for (final entry in _renderLayers) {
+      if (_isDefinitelyEmptyLayer(entry)) continue;
+      for (final shape in _layerShapes(entry.layer)) {
+        final palette = _paletteOf(shape);
+        if (palette == null || ids.containsKey(palette)) continue;
+        if (palette.geometry == null && palette.poses.length > 1) {
+          final key = _solidColorFingerprint(palette);
+          final existing = solidIds[key];
+          if (existing != null) {
+            ids[palette] = existing;
+            shared.add(existing);
+            continue;
+          }
+          solidIds[key] = unique.length;
+        }
+        ids[palette] = unique.length;
+        unique.add(palette);
+      }
+    }
+    return (ids: ids, unique: unique, shared: shared);
+  }
+
+  String _solidColorFingerprint(LottieFillPalette palette) {
+    final key = StringBuffer();
+    for (final (index, pose) in palette.poses.indexed) {
+      final frame = palette.timing.keyframes[index];
+      key.write((
+        pose.start.single,
+        pose.end.firstOrNull,
+        frame.time,
+        frame.hold,
+        frame.outX,
+        frame.outY,
+        frame.inX,
+        frame.inY,
+      ));
+    }
+    return key.toString();
+  }
+
+  late final bool requiresGradient = _palettes.unique.any((palette) => palette.geometry != null);
 
   List<_CurveEntry> _extractCurves() {
     final curves = <_CurveEntry>[];
@@ -376,7 +420,7 @@ class LottieGenerator {
       if (!_needsTransformEvaluation(entry)) continue;
       final layer = entry.layer;
       final properties = <LottieAnimatedScalar?>[
-        for (final fill in _layerShapes(layer).whereType<LottieFill>()) fill.palette?.timing,
+        for (final shape in _layerShapes(layer)) _paletteOf(shape)?.timing,
         for (final stroke in _layerShapes(layer).whereType<LottieStroke>())
           if (stroke.dashLengths.isNotEmpty) stroke.dashOffset,
         for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[rect.animatedWidth, rect.animatedHeight],
@@ -701,8 +745,8 @@ class LottieGenerator {
 
     // ── Keyframe data ──
     _writeKeyframeData(b, curves);
-    for (final entry in _paletteIds.entries) {
-      _writePalette(b, entry.key.palette!, entry.value);
+    for (final (id, palette) in _palettes.unique.indexed) {
+      _writePalette(b, palette, id);
     }
 
     // ── Path data ──
@@ -1334,6 +1378,15 @@ class LottieGenerator {
             '  static final List<PathMetric> _trimMetrics${layerIndex}_$groupIndex = '
             '_trimSourcePath${layerIndex}_$groupIndex.computeMetrics().toList(growable: false);',
           );
+          final heldEnd = _heldTrimEnd(parts.trim!, layer);
+          if (heldEnd != null) {
+            final suffix = '${layerIndex}_$groupIndex';
+            _heldTrimTimes[suffix] = heldEnd.time;
+            b.writeln(
+              '  static final Path _heldTrim$suffix = _trimPath( '
+              '_trimSourcePath$suffix, _trimMetrics$suffix, 0, 0, ${_fmt(heldEnd.start)}, 0, sequential: false);',
+            );
+          }
           if (parts.trim!.mode == LottieTrimPathMode.sequential) {
             b.writeln(
               '  static final double _trimTotalLength${layerIndex}_$groupIndex = '
@@ -1614,7 +1667,7 @@ class LottieGenerator {
   }
 
   void _writeTrimPathHelpers(StringBuffer b) {
-    b.writeln('  Path _trimPath(');
+    b.writeln('  static Path _trimPath(');
     b.writeln('    Path source,');
     b.writeln('    List<PathMetric> metrics,');
     b.writeln('    double totalLength,');
@@ -1630,6 +1683,12 @@ class LottieGenerator {
     b.writeln('    if (visibleFraction >= 1) return source;');
     b.writeln('    final normalizedStart = (lower + offset / 360) % 1;');
     b.writeln('    final normalizedEnd = normalizedStart + visibleFraction;');
+    // A single unwrapped contour needs neither an aggregate path nor an addPath copy.
+    b.writeln('    if (metrics.length == 1 && normalizedEnd <= 1) {');
+    b.writeln('      final metric = metrics.first;');
+    b.writeln('      return metric.extractPath(normalizedStart * metric.length, normalizedEnd * metric.length)');
+    b.writeln('        ..fillType = source.fillType;');
+    b.writeln('    }');
     b.writeln('    final result = Path()..fillType = source.fillType;');
     b.writeln('    if (sequential) {');
     b.writeln('      if (totalLength <= 0) return result;');
@@ -1655,7 +1714,7 @@ class LottieGenerator {
     b.writeln('    return result;');
     b.writeln('  }');
     b.writeln();
-    b.writeln('  void _appendTrimRange(');
+    b.writeln('  static void _appendTrimRange(');
     b.writeln('    Path destination,');
     b.writeln('    List<PathMetric> metrics,');
     b.writeln('    double start,');
@@ -3084,6 +3143,21 @@ class LottieGenerator {
     return fill == null && stroke != null && shapes.length > 1 && shapes.every((shape) => shape is LottiePath);
   }
 
+  // Only retain a partial path when the animation actually holds it at the end.
+  LottieScalarKeyframe? _heldTrimEnd(LottieTrimPath trim, LottieLayer layer) {
+    if (trim.mode != LottieTrimPathMode.parallel ||
+        _hasAnimatedValue(trim.start) ||
+        _staticScalarValue(trim.start, fallback: 0) != 0 ||
+        _hasAnimatedValue(trim.offset) ||
+        _staticScalarValue(trim.offset, fallback: 0) != 0 ||
+        !_hasAnimatedValue(trim.end)) {
+      return null;
+    }
+    final last = trim.end.keyframes.last;
+    if (last.start <= 0 || last.start >= 100 || last.time >= layer.outPoint - 1) return null;
+    return last;
+  }
+
   void _writeDrawTrimmedGroup(
     StringBuffer b, {
     required int layerIndex,
@@ -3117,7 +3191,9 @@ class LottieGenerator {
       LottieTrimPathMode.sequential => '_trimTotalLength$suffix',
     };
     final pathName = 'trimmedPath$suffix';
-    b.write('    final $pathName = _trimPath(');
+    final heldTime = _heldTrimTimes[suffix];
+    final held = heldTime == null ? '' : 'frame >= ${_fmt(heldTime)} ? _heldTrim$suffix : ';
+    b.write('    final $pathName = ${held}_trimPath(');
     b.writeln(
       '_trimSourcePath$suffix, _trimMetrics$suffix, $totalLength, $start, $end, $offset, '
       'sequential: $sequential);',
@@ -3518,12 +3594,12 @@ class LottieGenerator {
     throw StateError('Missing extracted Lottie easing curve.');
   }
 
-  String _paletteReference(LottieFill fill) =>
-      '_palette${_paletteIds[fill]}${fill.palette!.poses.length > 1 ? '(frame)' : ''}';
+  String _paletteReference(LottieFillPalette palette) =>
+      '_palette${_palettes.ids[palette]}${palette.poses.length > 1 ? '(frame)' : ''}';
 
   String _fillSetup(LottieFill fill, _CustomizationPlan customizations, String opacity) {
     if (fill.palette?.geometry != null) {
-      return '..shader = ${_paletteReference(fill)}..color = _dotdartApplyOpacity(const Color(0xffffffff), $opacity)';
+      return '..shader = ${_paletteReference(fill.palette!)}..color = _dotdartApplyOpacity(const Color(0xffffffff), $opacity)';
     }
     final reset = requiresGradient ? '..shader = null' : '';
     return '$reset..color = ${_colorReference(fill, customizations, opacity)}';
@@ -3563,7 +3639,19 @@ class LottieGenerator {
       return;
     }
     var needsColorBuffer = false;
-    b.writeln('  $type $name(double frame) {');
+    if (_palettes.shared.contains(id)) {
+      b.writeln('  double ${name}Frame = double.nan;');
+      b.writeln('  late Color ${name}Color;');
+      b.writeln('  Color $name(double frame) {');
+      b.writeln('    if (${name}Frame == frame) return ${name}Color;');
+      b.writeln('    ${name}Color = ${name}At(frame);');
+      b.writeln('    ${name}Frame = frame;');
+      b.writeln('    return ${name}Color;');
+      b.writeln('  }');
+      b.writeln('  Color ${name}At(double frame) {');
+    } else {
+      b.writeln('  $type $name(double frame) {');
+    }
     b.writeln('    if (frame <= ${palette.timing.keyframes.first.time}) return ${sample(poses.first.start)};');
     for (var index = 0; index < poses.length - 1; index++) {
       final timing = palette.timing.keyframes[index];
@@ -3622,9 +3710,8 @@ class LottieGenerator {
       LottieStroke() => (shape.colorR, shape.colorG, shape.colorB, shape.colorA),
       _ => throw StateError('Only Lottie fills and strokes have customizable colors.'),
     };
-    final defaultColor = shape is LottieFill && shape.palette != null
-        ? _paletteReference(shape)
-        : 'const Color(${_colorToHex(r, g, b, a)})';
+    final palette = _paletteOf(shape);
+    final defaultColor = palette != null ? _paletteReference(palette) : 'const Color(${_colorToHex(r, g, b, a)})';
     return '_dotdartApplyOpacity(overrides.${color.name} ?? $defaultColor, $opacity)';
   }
 
@@ -3825,6 +3912,11 @@ class LottieGenerator {
   }
 }
 
+typedef _PalettePlan = ({
+  Map<LottieFillPalette, int> ids,
+  List<LottieFillPalette> unique,
+  Set<int> shared,
+});
 typedef _LayerEntry = ({int index, LottieLayer layer, String? compositionId});
 typedef _TextParam = ({String name, String layerName});
 typedef _ColorParam = ({String name, String layerName});

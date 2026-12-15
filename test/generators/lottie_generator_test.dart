@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dotdart/src/generators/lottie_generator.dart';
@@ -12,6 +13,44 @@ import 'package:dotdart/src/parsers/lottie_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('when fill and stroke share color keyframes, it should interpolate once per frame', () {
+    final source = File('example/assets/lotties/color_stroke.json').readAsStringSync();
+    final json = jsonDecode(source) as Map<String, Object?>;
+    final layers = (json['layers']! as List<Object?>).cast<Map<String, Object?>>();
+    final line = (layers.first['shapes']! as List<Object?>).cast<Map<String, Object?>>();
+    final background = (layers.last['shapes']! as List<Object?>).cast<Map<String, Object?>>();
+    background.last['c'] = line[1]['c'];
+    final animation = LottieParser.parse(jsonEncode(json)).animation;
+    final code = LottieGenerator(animation, 'shared.json').generateWidgetClass();
+    expect((RegExp(r'Color\.lerp\(').allMatches(code).length, code.contains('_palette0Frame == frame')), (1, true));
+  });
+
+  test('when a partial trim holds before the layer ends, it should reuse the final path', () {
+    final source = File('example/assets/lotties/color_stroke.json')
+        .readAsStringSync()
+        .replaceAll('"op": 31', '"op": 45');
+    final animation = LottieParser.parse(source).animation;
+    final code = LottieGenerator(animation, 'held.json').generateWidgetClass();
+    expect(
+      code,
+      allOf(contains('static final Path _heldTrim0_0'), contains('frame >= 30 ? _heldTrim0_0 : _trimPath(')),
+    );
+  });
+
+  test('when a trimmed stroke changes color, it should use the eased color unless overridden', () {
+    final asset = File('example/assets/lotties/color_stroke.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final source = LottieGenerator(animation, asset.path).generateWidgetClass();
+    expect(
+      source,
+      allOf(
+        contains('overrides.lineColor ?? _palette0(frame)'),
+        contains('Color.lerp('),
+        contains('_transformCurve0('),
+      ),
+    );
+  });
+
   test('when ellipse axes animate together, it should evaluate one diameter and draw a native circle', () {
     final asset = File('example/assets/lotties/ellipse_size.json');
     final animation = LottieParser.parse(asset.readAsStringSync()).animation;
@@ -772,7 +811,8 @@ void main() {
           contains('final trimmedPath0_0 = _trimPath('),
           contains('_trimSourcePath0_0, _trimMetrics0_0, 0, 0, _keyframes0Trim0End(frame), 0'),
           contains('sequential: false'),
-          contains('metric.extractPath'),
+          contains('metrics.length == 1 && normalizedEnd <= 1'),
+          contains('return metric.extractPath('),
         ),
       );
     });

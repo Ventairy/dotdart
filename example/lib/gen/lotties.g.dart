@@ -225,6 +225,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 /// $Lotties.colorFills(<params>);
 /// ```
 /// ```dart
+/// $Lotties.colorStroke(<params>);
+/// ```
+/// ```dart
 /// $Lotties.curvedMotion(<params>);
 /// ```
 /// ```dart
@@ -320,6 +323,33 @@ abstract final class $Lotties {
     bool respectDisableAnimations = true,
     ColorFillsOverrides overrides = const ColorFillsOverrides(),
   }) => _ColorFills(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
+  /// Builds the `ColorStroke` widget from `colorStroke.json`.
+  static Widget colorStroke({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    double? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    ColorStrokeOverrides overrides = const ColorStrokeOverrides(),
+  }) => _ColorStroke(
     key: key,
     width: width,
     height: height,
@@ -569,6 +599,7 @@ abstract final class $Lotties {
       height: height,
     ),
     'color_fills.json' => colorFills(key: key, width: width, height: height),
+    'color_stroke.json' => colorStroke(key: key, width: width, height: height),
     'curved_motion.json' => curvedMotion(
       key: key,
       width: width,
@@ -12996,6 +13027,350 @@ class _ColorFillsPainter extends CustomPainter {
   }
 }
 
+/// Text and color values that replace defaults in `color_stroke.json`.
+final class ColorStrokeOverrides {
+  /// Creates Lottie value overrides.
+  const ColorStrokeOverrides({this.lineColor, this.backgroundColor});
+
+  /// Replacement color for the `Line` Lottie layer.
+  final Color? lineColor;
+
+  /// Replacement color for the `Background` Lottie layer.
+  final Color? backgroundColor;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/color_stroke.json`.
+///
+/// Renders a 1033ms animation
+/// (31 frames at 30.0Hz)
+/// on a 60×20 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _ColorStroke extends StatefulWidget {
+  const _ColorStroke({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const ColorStrokeOverrides(),
+  });
+
+  static const double _lottieWidth = 60;
+  static const double _lottieHeight = 20;
+  static const int _totalFrames = 31;
+  static const Duration _nativeDuration = Duration(milliseconds: 1033);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Fixed animation progress from 0 to 1.
+  final double? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final ColorStrokeOverrides overrides;
+
+  @override
+  State<_ColorStroke> createState() => _ColorStrokeState();
+}
+
+class _ColorStrokeState extends State<_ColorStroke>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_ColorStroke> {
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  double? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _ColorStroke._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _ColorStroke._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _ColorStroke._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: _ColorStrokePainter(
+            animationProgress: widget.progress == null ? _controller : null,
+            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
+            canvasScaleX: width / _ColorStroke._lottieWidth,
+            canvasScaleY: height / _ColorStroke._lottieHeight,
+            canvasRect: Rect.fromLTWH(0, 0, width, height),
+            clip: widget.clip,
+            overrides: widget.overrides,
+          ),
+          size: Size(width, height),
+        ),
+      ),
+    );
+  }
+}
+
+class _ColorStrokePainter extends CustomPainter {
+  _ColorStrokePainter({
+    required this._fixedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  final double _fixedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double>? _animationProgress;
+
+  final bool clip;
+
+  final ColorStrokeOverrides overrides;
+
+  final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
+  double _keyframes0Trim0End(double frame) {
+    if (frame <= 0) return 100;
+    if (frame >= 30) return 50;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 100 + -50 * eased;
+    }
+    return 50;
+  }
+
+  Color _palette0(double frame) {
+    if (frame <= 0.0) return const Color(0xffff0000);
+    if (frame < 30.0) {
+      final t = _transformCurve0(frame / 30.0);
+      return Color.lerp(const Color(0xffff0000), const Color(0xff0000ff), t)!;
+    }
+    return const Color(0xff0000ff);
+  }
+
+  static final RRect _rrect1_0_0 = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: const Offset(30, 10), width: 60, height: 20),
+    const Radius.circular(4),
+  );
+
+  static final Path __path0_0_0 = Path()
+    ..moveTo(4, 10)
+    ..cubicTo(4, 10, 56, 10, 56, 10);
+
+  static final Path _trimSourcePath0_0 = Path()
+    ..addPath(__path0_0_0, Offset.zero);
+
+  static final List<PathMetric> _trimMetrics0_0 = _trimSourcePath0_0
+      .computeMetrics()
+      .toList(growable: false);
+
+  double _curve0T = double.nan;
+  double _curve0Value = 0;
+
+  double _transformCurve0(double t) {
+    if (t == _curve0T) return _curve0Value;
+    _curve0T = t;
+    return _curve0Value = const Cubic(0.3, 0, 0.7, 1).transform(t);
+  }
+
+  static Path _trimPath(
+    Path source,
+    List<PathMetric> metrics,
+    double totalLength,
+    double start,
+    double end,
+    double offset, {
+    required bool sequential,
+  }) {
+    final lower = math.min(start, end).clamp(0, 100).toDouble() / 100;
+    final upper = math.max(start, end).clamp(0, 100).toDouble() / 100;
+    final visibleFraction = upper - lower;
+    if (visibleFraction <= 0) return Path();
+    if (visibleFraction >= 1) return source;
+    final normalizedStart = (lower + offset / 360) % 1;
+    final normalizedEnd = normalizedStart + visibleFraction;
+    if (metrics.length == 1 && normalizedEnd <= 1) {
+      final metric = metrics.first;
+      return metric.extractPath(
+        normalizedStart * metric.length,
+        normalizedEnd * metric.length,
+      )..fillType = source.fillType;
+    }
+    final result = Path()..fillType = source.fillType;
+    if (sequential) {
+      if (totalLength <= 0) return result;
+      _appendTrimRange(
+        result,
+        metrics,
+        normalizedStart * totalLength,
+        math.min(1, normalizedEnd) * totalLength,
+      );
+      if (normalizedEnd > 1) {
+        _appendTrimRange(result, metrics, 0, (normalizedEnd - 1) * totalLength);
+      }
+      return result;
+    }
+    for (final metric in metrics) {
+      result.addPath(
+        metric.extractPath(
+          normalizedStart * metric.length,
+          math.min(1, normalizedEnd) * metric.length,
+        ),
+        Offset.zero,
+      );
+      if (normalizedEnd > 1) {
+        result.addPath(
+          metric.extractPath(0, (normalizedEnd - 1) * metric.length),
+          Offset.zero,
+        );
+      }
+    }
+    return result;
+  }
+
+  static void _appendTrimRange(
+    Path destination,
+    List<PathMetric> metrics,
+    double start,
+    double end,
+  ) {
+    var metricStart = 0.0;
+    for (final metric in metrics) {
+      final metricEnd = metricStart + metric.length;
+      final overlapStart = math.max(start, metricStart);
+      final overlapEnd = math.min(end, metricEnd);
+      if (overlapStart < overlapEnd) {
+        destination.addPath(
+          metric.extractPath(
+            overlapStart - metricStart,
+            overlapEnd - metricStart,
+          ),
+          Offset.zero,
+        );
+      }
+      metricStart = metricEnd;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress?.value ?? _fixedProgress;
+    final frame = math.min(30.999999, progress * _ColorStroke._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawBackground1(canvas, frame, 1);
+    _drawLine0(canvas, frame, 1);
+
+    canvas.restore();
+  }
+
+  void _drawLine0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    final trimmedPath0_0 = _trimPath(
+      _trimSourcePath0_0,
+      _trimMetrics0_0,
+      0,
+      0,
+      _keyframes0Trim0End(frame),
+      0,
+      sequential: false,
+    );
+    final trimStrokePaint0_0 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.lineColor ?? _palette0(frame),
+        layerOpacity * 1,
+      )
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);
+  }
+
+  void _drawBackground1(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    final fillPaint0_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.backgroundColor ?? const Color(0xffffffff),
+        layerOpacity * 1,
+      );
+    canvas.drawRRect(_rrect1_0_0, fillPaint0_0);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ColorStrokePainter oldDelegate) {
+    return oldDelegate._fixedProgress != _fixedProgress ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate._animationProgress != _animationProgress ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
 /// Text and color values that replace defaults in `curved_motion.json`.
 final class CurvedMotionOverrides {
   /// Creates Lottie value overrides.
@@ -15215,7 +15590,7 @@ class _TrimPathPainter extends CustomPainter {
       .computeMetrics()
       .toList(growable: false);
 
-  Path _trimPath(
+  static Path _trimPath(
     Path source,
     List<PathMetric> metrics,
     double totalLength,
@@ -15231,6 +15606,13 @@ class _TrimPathPainter extends CustomPainter {
     if (visibleFraction >= 1) return source;
     final normalizedStart = (lower + offset / 360) % 1;
     final normalizedEnd = normalizedStart + visibleFraction;
+    if (metrics.length == 1 && normalizedEnd <= 1) {
+      final metric = metrics.first;
+      return metric.extractPath(
+        normalizedStart * metric.length,
+        normalizedEnd * metric.length,
+      )..fillType = source.fillType;
+    }
     final result = Path()..fillType = source.fillType;
     if (sequential) {
       if (totalLength <= 0) return result;
@@ -15263,7 +15645,7 @@ class _TrimPathPainter extends CustomPainter {
     return result;
   }
 
-  void _appendTrimRange(
+  static void _appendTrimRange(
     Path destination,
     List<PathMetric> metrics,
     double start,
