@@ -40,7 +40,7 @@ void main() {
             contains(
               'final duration = lottieDuration ?? lottieNativeDuration;',
             ),
-            contains('_controller.duration = duration;'),
+            contains('controller.duration = duration;'),
             contains('_delayTimer = Timer(lottieDelay, () {'),
             contains('_hasCompletedInitialDelay = true;'),
             contains('_delayTimer?.cancel();'),
@@ -59,9 +59,9 @@ void main() {
           allOf(
             contains('switch (lottiePlayback) {'),
             contains('case LottiePlayback.once:'),
-            contains('unawaited(_controller.forward());'),
+            contains('unawaited(controller.forward());'),
             contains('case LottiePlayback.loop:'),
-            contains('unawaited(_controller.repeat());'),
+            contains('unawaited(controller.repeat());'),
           ),
         );
       },

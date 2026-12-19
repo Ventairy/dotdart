@@ -19,7 +19,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: key,
-            child: $Lotties.rotatingCutout(width: 64, progress: progress),
+            child: $Lotties.rotatingCutout(width: 64, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );
@@ -50,7 +50,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: key,
-            child: $Lotties.groupMotion(width: 64, progress: progress),
+            child: $Lotties.groupMotion(width: 64, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );

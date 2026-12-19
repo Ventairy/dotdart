@@ -19,7 +19,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: key,
-            child: $Lotties.colorFills(width: 60, progress: progress),
+            child: $Lotties.colorFills(width: 60, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );

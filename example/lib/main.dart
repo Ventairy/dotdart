@@ -135,6 +135,11 @@ class _DotdartExamplePageState extends State<DotdartExamplePage> with WidgetsBin
           ),
           const SizedBox(height: 16),
           _ExampleCard(
+            label: 'Path morph at the halfway point',
+            child: $Lotties.pathMorph(width: 100, progress: const AlwaysStoppedAnimation(0.5)),
+          ),
+          const SizedBox(height: 16),
+          _ExampleCard(
             label: 'Animated Lottie stroke dashes',
             child: $Lotties.dashedLine(width: 120, playback: LottiePlayback.loop),
           ),

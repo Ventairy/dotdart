@@ -1,3 +1,12 @@
+## Unreleased
+
+- **Breaking change.** Generated Lottie widgets now accept `Animation<double>?`
+  for `progress`. Regenerate your assets and replace numeric values with
+  `AlwaysStoppedAnimation<double>(value)`, or pass an existing animation
+  directly for repaint-only updates.
+- Returning to automatic playback resumes from the last painted frame and
+  skips the initial delay.
+
 ## 0.18.0
 
 - Animate solid Lottie stroke colors, including strokes with trim paths.

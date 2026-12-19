@@ -19,7 +19,7 @@ void main() {
               child: Center(
                 child: $Lotties.cataquiJobCardsCarousel(
                   width: 458,
-                  progress: 0,
+                  progress: const AlwaysStoppedAnimation<double>(0),
                   overrides: const CataquiJobCardsCarouselOverrides(
                     jobCard01TextJobTitleText: 'Garçom para evento',
                     jobCard02TextJobTitleText: 'Cozinheiro para jantar',
@@ -35,7 +35,7 @@ void main() {
               child: Center(
                 child: $Lotties.cataquiJobCardsCarousel(
                   width: 458,
-                  progress: 1 / 6,
+                  progress: const AlwaysStoppedAnimation<double>(1 / 6),
                   overrides: const CataquiJobCardsCarouselOverrides(
                     jobCard02TextJobTitleText: 'Cozinheiro para jantar',
                   ),
@@ -58,14 +58,22 @@ void main() {
             name: 'default clipping',
             child: ColoredBox(
               color: Colors.red,
-              child: Center(child: $Lotties.cataquiJobCardsCarousel(width: 220, progress: 0)),
+              child: Center(
+                child: $Lotties.cataquiJobCardsCarousel(width: 220, progress: const AlwaysStoppedAnimation<double>(0)),
+              ),
             ),
           ),
           GoldenTestScenario(
             name: 'clipping disabled',
             child: ColoredBox(
               color: Colors.red,
-              child: Center(child: $Lotties.cataquiJobCardsCarousel(width: 220, progress: 0, clip: false)),
+              child: Center(
+                child: $Lotties.cataquiJobCardsCarousel(
+                  width: 220,
+                  progress: const AlwaysStoppedAnimation<double>(0),
+                  clip: false,
+                ),
+              ),
             ),
           ),
         ],

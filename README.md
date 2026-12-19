@@ -244,6 +244,12 @@ fallbacks.
 | `assets/lotties/pulse.json`  | `$Lotties.pulse(...)`  | Lifecycle-aware `CustomPainter` |
 | `assets/images/profile.webp` | `$Images.profile(...)` | Optimized `Image.asset`         |
 
+Pass an existing Flutter animation to `$Lotties.pulse(progress: animation)`
+to scrub in either direction without rebuilding the widget on each tick.
+For a fixed frame, replace numeric progress such as `progress: 0.5` with
+`progress: const AlwaysStoppedAnimation<double>(0.5)`. Omit `progress` to
+play automatically. See [playback and timing](doc/asset-support.md#lottie).
+
 Namespaces containing images or GIFs also generate a companion cache class,
 such as `$ImagesCache`. Mixed folders generate cache methods only for their
 image and GIF assets.

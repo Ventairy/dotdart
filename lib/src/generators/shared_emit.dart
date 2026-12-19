@@ -180,7 +180,8 @@ mixin _DotdartSvgSizing on StatelessWidget {
 mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, SingleTickerProviderStateMixin<T>, WidgetsBindingObserver {
   double? get lottieWidgetWidth;
   double? get lottieWidgetHeight;
-  double? get lottieProgress;
+  Animation<double>? get lottieProgress;
+  double get lastPaintedProgress;
   Duration get lottieDelay;
   Duration? get lottieDuration;
   LottiePlayback get lottiePlayback;
@@ -192,7 +193,8 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
 
   Widget buildPainter({required double width, required double height});
 
-  late final AnimationController _controller;
+  AnimationController? _controller;
+  bool _externallyControlled = false;
   Timer? _delayTimer;
   Duration? _scheduledDelay;
   Duration? _activeDuration;
@@ -217,39 +219,63 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
   }
 
   void _startPlayback() {
+    final controller = _controller!;
     final duration = lottieDuration ?? lottieNativeDuration;
-    if (_controller.isAnimating &&
+    if (controller.isAnimating &&
         _activeDuration == duration &&
         _activePlayback == lottiePlayback) {
       return;
     }
-    _controller.stop();
-    _controller.duration = duration;
+    controller.stop();
+    controller.duration = duration;
     _activeDuration = duration;
     _activePlayback = lottiePlayback;
     switch (lottiePlayback) {
       case LottiePlayback.once:
-        unawaited(_controller.forward());
+        if (!controller.isCompleted) unawaited(controller.forward());
       case LottiePlayback.loop:
-        unawaited(_controller.repeat());
+        unawaited(controller.repeat());
     }
+  }
+
+  void _cancelDelay() {
+    _delayTimer?.cancel();
+    _delayTimer = null;
+    _scheduledDelay = null;
   }
 
   void _syncController() {
     _validateTiming();
+    if (lottieProgress != null) {
+      if (!_externallyControlled) {
+        _cancelDelay();
+        _controller?.stop();
+        _hasCompletedInitialDelay = true;
+        _externallyControlled = true;
+      }
+      return;
+    }
+
+    if (_controller == null) {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      _canAnimateForLifecycle = binding.lifecycleState == null ||
+          binding.lifecycleState == AppLifecycleState.resumed;
+      _controller = AnimationController(vsync: this, value: lastPaintedProgress);
+    } else if (_externallyControlled) {
+      _controller!.value = lastPaintedProgress;
+    }
+    _externallyControlled = false;
+
     if (!_shouldAnimate()) {
-      _delayTimer?.cancel();
-      _delayTimer = null;
-      _scheduledDelay = null;
-      _controller.stop();
+      _cancelDelay();
+      _controller!.stop();
       return;
     }
 
     if (_hasCompletedInitialDelay || lottieDelay == Duration.zero) {
       _hasCompletedInitialDelay = true;
-      _delayTimer?.cancel();
-      _delayTimer = null;
-      _scheduledDelay = null;
+      _cancelDelay();
       _startPlayback();
       return;
     }
@@ -281,16 +307,6 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
   }
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: lottieNativeDuration,
-    );
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncController();
@@ -304,9 +320,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    if (_controller != null) WidgetsBinding.instance.removeObserver(this);
     _delayTimer?.cancel();
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 

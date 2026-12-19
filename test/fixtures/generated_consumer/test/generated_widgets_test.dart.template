@@ -153,7 +153,7 @@ void main() {
                 key: key,
                 child: ColoredBox(
                   color: const Color(0xFF00FF00),
-                  child: $Lotties.alphaMatte(width: 100, progress: progress),
+                  child: $Lotties.alphaMatte(width: 100, progress: AlwaysStoppedAnimation(progress)),
                 ),
               ),
             ),
@@ -198,7 +198,7 @@ void main() {
               key: key,
               child: $Lotties.alphaMatte(
                 width: 100,
-                progress: 0,
+                progress: const AlwaysStoppedAnimation<double>(0),
                 overrides: const AlphaMatteOverrides(maskColor: Color(0x8000FF00)),
               ),
             ),
@@ -231,7 +231,7 @@ void main() {
               child: Center(
                 child: RepaintBoundary(
                   key: key,
-                  child: $Lotties.invertedMatteOverlap(width: 100, progress: progress),
+                  child: $Lotties.invertedMatteOverlap(width: 100, progress: AlwaysStoppedAnimation(progress)),
                 ),
               ),
             ),
@@ -262,7 +262,7 @@ void main() {
           child: Center(
             child: RepaintBoundary(
               key: key,
-              child: $Lotties.nestedShapePaints(width: 100, progress: 0),
+              child: $Lotties.nestedShapePaints(width: 100, progress: const AlwaysStoppedAnimation<double>(0)),
             ),
           ),
         ),
@@ -418,11 +418,11 @@ void main() {
           home: Column(
             children: [
               $Icons.fixtureIcon(width: 24),
-              $Icons.lottie(width: 40, progress: 0.5),
+              $Icons.lottie(width: 40, progress: const AlwaysStoppedAnimation<double>(0.5)),
               $Icons.photo(width: 24),
               $Lotties.fixtureAnimation(
                 width: 40,
-                progress: 0.5,
+                progress: const AlwaysStoppedAnimation<double>(0.5),
                 clip: false,
                 delay: Duration.zero,
                 duration: const Duration(milliseconds: 500),
@@ -430,7 +430,7 @@ void main() {
               ),
               $Lotties.cataquiJobCardsCarousel(
                 width: 120,
-                progress: 0.5,
+                progress: const AlwaysStoppedAnimation<double>(0.5),
                 overrides: const CataquiJobCardsCarouselOverrides(
                   jobCard01TextJobTitleText: 'Custom title',
                   jobCard02TextJobTitleText: 'Another title',
@@ -475,7 +475,7 @@ void main() {
           home: Column(
             children: [
               $Icons.fixtureIcon(width: 24),
-              $Icons.lottie(width: 40, progress: 0.5),
+              $Icons.lottie(width: 40, progress: const AlwaysStoppedAnimation<double>(0.5)),
               $Icons.photo(width: 24),
             ],
           ),

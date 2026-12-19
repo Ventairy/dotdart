@@ -14,7 +14,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: boundaryKey,
-            child: $Lotties.ellipseSize(width: 100, progress: progress),
+            child: $Lotties.ellipseSize(width: 100, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );

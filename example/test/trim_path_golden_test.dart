@@ -14,21 +14,21 @@ void main() {
           name: 'empty',
           child: ColoredBox(
             color: Colors.white,
-            child: Center(child: $Lotties.trimPath(width: 100, progress: 0)),
+            child: Center(child: $Lotties.trimPath(width: 100, progress: const AlwaysStoppedAnimation<double>(0))),
           ),
         ),
         GoldenTestScenario(
           name: 'half drawn',
           child: ColoredBox(
             color: Colors.white,
-            child: Center(child: $Lotties.trimPath(width: 100, progress: 0.5)),
+            child: Center(child: $Lotties.trimPath(width: 100, progress: const AlwaysStoppedAnimation<double>(0.5))),
           ),
         ),
         GoldenTestScenario(
           name: 'complete',
           child: ColoredBox(
             color: Colors.white,
-            child: Center(child: $Lotties.trimPath(width: 100, progress: 1)),
+            child: Center(child: $Lotties.trimPath(width: 100, progress: const AlwaysStoppedAnimation<double>(1))),
           ),
         ),
       ],

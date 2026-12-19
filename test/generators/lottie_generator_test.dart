@@ -420,7 +420,6 @@ void main() {
           contains('final String? hiddenText;'),
           contains('final Color? hiddenTextColor;'),
           isNot(contains('_textPainter0')),
-          isNot(contains('Painter? _painter')),
           isNot(contains('disposeResources')),
         ),
       );
@@ -1396,7 +1395,10 @@ void main() {
       final generator = LottieGenerator(animation, 'assets/lottie/test.json');
       final code = generator.generateWidgetClass();
 
-      expect(code, allOf(contains('final double? progress;'), contains('final bool respectDisableAnimations;')));
+      expect(
+        code,
+        allOf(contains('final Animation<double>? progress;'), contains('final bool respectDisableAnimations;')),
+      );
     });
 
     test('when generating timing controls, it should expose delay and duration to the lifecycle mixin', () {
@@ -1483,7 +1485,7 @@ void main() {
       expect(
         code,
         allOf(
-          contains('animationProgress: widget.progress == null ? _controller : null,'),
+          contains('animationProgress: widget.progress ?? _controller!,'),
           isNot(contains('animationProgress: _shouldAnimate() ? _controller : null,')),
         ),
       );
@@ -1581,21 +1583,21 @@ void main() {
       final generator = LottieGenerator(animation, 'assets/lottie/test.json');
       final code = generator.generateWidgetClass();
 
-      expect(code, contains('double? get lottieProgress => widget.progress;'));
+      expect(code, contains('Animation<double>? get lottieProgress => widget.progress;'));
     });
 
-    test('when generating code with manual progress, it should clamp the fixed progress before painting', () {
+    test('when generating code with manual progress, it should clamp the current value during paint', () {
       final generator = LottieGenerator(animation, 'assets/lottie/test.json');
       final code = generator.generateWidgetClass();
 
-      expect(code, contains('fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),'));
+      expect(code, contains('final progress = _animationProgress.value.clamp(0.0, 1.0);'));
     });
 
-    test('when generating code with manual progress, it should repaint when the fixed progress changes', () {
+    test('when generating code with manual progress, it should repaint when the animation changes', () {
       final generator = LottieGenerator(animation, 'assets/lottie/test.json');
       final code = generator.generateWidgetClass();
 
-      expect(code, contains('oldDelegate._fixedProgress != _fixedProgress'));
+      expect(code, contains('!identical(oldDelegate._animationProgress, _animationProgress)'));
     });
 
     test('when generating code with layer opacity, it should apply opacity via the shared helper', () {
@@ -1673,7 +1675,7 @@ void main() {
       final generator = LottieGenerator(animation, 'assets/lottie/test.json');
       final params = generator.params;
 
-      expect(params.any((p) => p.name == 'progress' && p.type == 'double?'), isTrue);
+      expect(params.any((p) => p.name == 'progress' && p.type == 'Animation<double>?'), isTrue);
     });
 
     test('when getting params, it should include delay and duration timing controls', () {

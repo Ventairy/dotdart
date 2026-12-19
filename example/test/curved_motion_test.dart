@@ -20,7 +20,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: key,
-            child: $Lotties.curvedMotion(width: 64, progress: progress),
+            child: $Lotties.curvedMotion(width: 64, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );

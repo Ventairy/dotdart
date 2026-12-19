@@ -56,7 +56,11 @@ class LottieGenerator {
         defaultValue: 'true',
         documentation: 'Whether painting is clipped to the Lottie canvas bounds.',
       ),
-      const AccessorParam(name: 'progress', type: 'double?', documentation: 'Fixed animation progress from 0 to 1.'),
+      const AccessorParam(
+        name: 'progress',
+        type: 'Animation<double>?',
+        documentation: 'Controls playback from 0 to 1. Omit for automatic playback.',
+      ),
       const AccessorParam(
         name: 'delay',
         type: 'Duration',
@@ -593,10 +597,11 @@ class LottieGenerator {
     b.writeln('    with SingleTickerProviderStateMixin, WidgetsBindingObserver,');
     b.writeln('        _DotdartLottieAnimationState<$className> {');
     b.writeln();
-    if (hasPainterResources) {
-      b.writeln('  _$baseName' + 'Painter? _painter;');
-      b.writeln();
-    }
+    b.writeln('  _${baseName}Painter? _painter;');
+    b.writeln();
+    b.writeln('  @override');
+    b.writeln('  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;');
+    b.writeln();
     b.writeln('  @override');
     b.writeln('  double? get lottieWidgetWidth => widget.width;');
     b.writeln();
@@ -607,7 +612,7 @@ class LottieGenerator {
     b.writeln('  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;');
     b.writeln();
     b.writeln('  @override');
-    b.writeln('  double? get lottieProgress => widget.progress;');
+    b.writeln('  Animation<double>? get lottieProgress => widget.progress;');
     b.writeln();
     b.writeln('  @override');
     b.writeln('  Duration get lottieDelay => widget.delay;');
@@ -633,38 +638,24 @@ class LottieGenerator {
 
     b.writeln('  @override');
     b.writeln('  Widget buildPainter({required double width, required double height}) {');
-    final painterIndent = hasPainterResources ? '    ' : '          ';
-    if (!hasPainterResources) {
-      b.writeln('    return SizedBox.fromSize(');
-      b.writeln('      size: Size(width, height),');
-      b.writeln('      child: RepaintBoundary(');
-      b.writeln('        child: CustomPaint(');
-      b.writeln('          painter: _$baseName' + 'Painter(');
-    } else {
-      b.writeln('    final painter = _$baseName' + 'Painter(');
-    }
-    b.writeln('$painterIndent  animationProgress: widget.progress == null ? _controller : null,');
-    b.writeln('$painterIndent  fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),');
-    b.writeln('$painterIndent  canvasScaleX: width / $className._lottieWidth,');
-    b.writeln('$painterIndent  canvasScaleY: height / $className._lottieHeight,');
-    b.writeln('$painterIndent  canvasRect: Rect.fromLTWH(0, 0, width, height),');
-    b.writeln('$painterIndent  clip: widget.clip,');
+    b.writeln('    final painter = _${baseName}Painter(');
+    b.writeln('      animationProgress: widget.progress ?? _controller!,');
+    b.writeln('      lastPaintedProgress: lastPaintedProgress,');
+    b.writeln('      canvasScaleX: width / $className._lottieWidth,');
+    b.writeln('      canvasScaleY: height / $className._lottieHeight,');
+    b.writeln('      canvasRect: Rect.fromLTWH(0, 0, width, height),');
+    b.writeln('      clip: widget.clip,');
     if (_hasOverrides(customizations)) {
-      b.writeln('$painterIndent  overrides: widget.overrides,');
+      b.writeln('      overrides: widget.overrides,');
     }
-
-    if (!hasPainterResources) {
-      b.writeln('          ),');
-    } else {
-      b.writeln('    );');
-      b.writeln('    _painter?.disposeResources();');
-      b.writeln('    _painter = painter;');
-      b.writeln('    return SizedBox.fromSize(');
-      b.writeln('      size: Size(width, height),');
-      b.writeln('      child: RepaintBoundary(');
-      b.writeln('        child: CustomPaint(');
-      b.writeln('          painter: painter,');
-    }
+    b.writeln('    );');
+    if (hasPainterResources) b.writeln('    _painter?.disposeResources();');
+    b.writeln('    _painter = painter;');
+    b.writeln('    return SizedBox.fromSize(');
+    b.writeln('      size: Size(width, height),');
+    b.writeln('      child: RepaintBoundary(');
+    b.writeln('        child: CustomPaint(');
+    b.writeln('          painter: painter,');
     b.writeln('          size: Size(width, height),');
     b.writeln('        ),');
     b.writeln('      ),');
@@ -692,7 +683,7 @@ class LottieGenerator {
     final activeMatteModes = _activeMatteModes();
     b.writeln('class _$baseName' + 'Painter extends CustomPainter {');
     b.writeln('  _$baseName' + 'Painter({');
-    b.writeln('    required this._fixedProgress,');
+    b.writeln('    required this._lastPaintedProgress,');
     b.writeln('    required this._canvasScaleX,');
     b.writeln('    required this._canvasScaleY,');
     b.writeln('    required this._canvasRect,');
@@ -700,15 +691,15 @@ class LottieGenerator {
     if (_hasOverrides(customizations)) {
       b.writeln('    required this.overrides,');
     }
-    b.writeln('    this._animationProgress,');
+    b.writeln('    required this._animationProgress,');
     b.writeln('  }) : super(repaint: _animationProgress);');
     b.writeln();
 
-    b.writeln('  final double _fixedProgress;');
+    b.writeln('  double _lastPaintedProgress;');
     b.writeln('  final double _canvasScaleX;');
     b.writeln('  final double _canvasScaleY;');
     b.writeln('  final Rect _canvasRect;');
-    b.writeln('  final Animation<double>? _animationProgress;');
+    b.writeln('  final Animation<double> _animationProgress;');
     b.writeln();
     b.writeln('  final bool clip;');
     b.writeln();
@@ -763,7 +754,7 @@ class LottieGenerator {
     // ── Paint method ──
     b.writeln('  @override');
     b.writeln('  void paint(Canvas canvas, Size size) {');
-    b.writeln('    final progress = _animationProgress?.value ?? _fixedProgress;');
+    b.writeln('    final progress = _animationProgress.value.clamp(0.0, 1.0);');
     final frameExpression = animation.inPoint == 0
         ? 'progress * $className._totalFrames'
         : '${animation.inPoint} + progress * $className._totalFrames';
@@ -785,6 +776,7 @@ class LottieGenerator {
 
     b.writeln();
     b.writeln('    canvas.restore();');
+    b.writeln('    _lastPaintedProgress = progress;');
     b.writeln('  }');
     b.writeln();
 
@@ -807,11 +799,10 @@ class LottieGenerator {
     // ── shouldRepaint ──
     b.writeln('  @override');
     b.writeln('  bool shouldRepaint(covariant _$baseName' + 'Painter oldDelegate) {');
-    b.writeln('    return oldDelegate._fixedProgress != _fixedProgress');
+    b.writeln('    return !identical(oldDelegate._animationProgress, _animationProgress)');
     b.writeln('        || oldDelegate._canvasScaleX != _canvasScaleX');
     b.writeln('        || oldDelegate._canvasScaleY != _canvasScaleY');
     b.writeln('        || oldDelegate._canvasRect != _canvasRect');
-    b.writeln('        || oldDelegate._animationProgress != _animationProgress');
     b.writeln('        || oldDelegate.clip != clip');
     if (_hasOverrides(customizations)) {
       b.writeln('        || oldDelegate.overrides != overrides');

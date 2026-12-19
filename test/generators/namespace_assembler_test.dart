@@ -346,6 +346,22 @@ void main() {
       expect(code, contains('mixin _DotdartLottieAnimationState<T extends StatefulWidget>'));
     });
 
+    test('when assembling Lotties, it should expose playback through the widget alone', () {
+      final code = NamespaceAssembler(
+        namespaceName: 'Icons',
+        folderSegment: 'icons',
+        assets: [trimPathAsset, crossAsset],
+      ).assemble();
+
+      expect(
+        code,
+        allOf(
+          contains('static Widget trimPath('),
+          isNot(contains('static CustomPainter ')),
+        ),
+      );
+    });
+
     test('when assembling Lottie assets, it should import and export the shared playback enum', () {
       final assembler = NamespaceAssembler(namespaceName: 'Lotties', folderSegment: 'lotties', assets: [lottieAsset]);
       final code = assembler.assemble();

@@ -14,7 +14,7 @@ void main() {
         Center(
           child: RepaintBoundary(
             key: boundaryKey,
-            child: $Lotties.dashedLine(width: 80, progress: progress),
+            child: $Lotties.dashedLine(width: 80, progress: AlwaysStoppedAnimation(progress)),
           ),
         ),
       );

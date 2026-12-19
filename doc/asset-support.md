@@ -161,9 +161,22 @@ paint beyond that boundary.
 Automatic playback uses `LottiePlayback.once` by default and keeps the final
 frame visible. Pass `playback: LottiePlayback.loop` to repeat continuously.
 Playback pauses for either Reduce Motion or disabled animations unless
-`respectDisableAnimations` is false. Manual `progress` remains under your
-control.
-Manual `progress` continues to take precedence over automatic playback.
+`respectDisableAnimations` is false. An external `Animation<double>` takes control
+immediately. Its owner handles reduced motion and disposal. The generated
+widget repaints on each tick and clamps the value to the range from 0 to 1.
+
+```dart
+final pulse = $Lotties.pulse(width: 48, progress: animation);
+final halfway = $Lotties.pulse(
+  width: 48,
+  progress: const AlwaysStoppedAnimation<double>(0.5),
+);
+```
+
+A non-null `progress` cancels any pending startup delay. Set it back to
+`null` to continue from the last painted frame without waiting for the delay.
+If playback is paused, it continues when motion is allowed again. A one-time
+animation at the final frame stays there. A loop continues through its next cycle.
 
 Generated text and color fields live on the asset's generated `overrides`
 object and use the Lottie layer name when one is available. Named text fields

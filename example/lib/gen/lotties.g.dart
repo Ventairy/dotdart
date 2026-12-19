@@ -25,7 +25,8 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
     on State<T>, SingleTickerProviderStateMixin<T>, WidgetsBindingObserver {
   double? get lottieWidgetWidth;
   double? get lottieWidgetHeight;
-  double? get lottieProgress;
+  Animation<double>? get lottieProgress;
+  double get lastPaintedProgress;
   Duration get lottieDelay;
   Duration? get lottieDuration;
   LottiePlayback get lottiePlayback;
@@ -37,7 +38,8 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 
   Widget buildPainter({required double width, required double height});
 
-  late final AnimationController _controller;
+  AnimationController? _controller;
+  bool _externallyControlled = false;
   Timer? _delayTimer;
   Duration? _scheduledDelay;
   Duration? _activeDuration;
@@ -69,39 +71,67 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   }
 
   void _startPlayback() {
+    final controller = _controller!;
     final duration = lottieDuration ?? lottieNativeDuration;
-    if (_controller.isAnimating &&
+    if (controller.isAnimating &&
         _activeDuration == duration &&
         _activePlayback == lottiePlayback) {
       return;
     }
-    _controller.stop();
-    _controller.duration = duration;
+    controller.stop();
+    controller.duration = duration;
     _activeDuration = duration;
     _activePlayback = lottiePlayback;
     switch (lottiePlayback) {
       case LottiePlayback.once:
-        unawaited(_controller.forward());
+        if (!controller.isCompleted) unawaited(controller.forward());
       case LottiePlayback.loop:
-        unawaited(_controller.repeat());
+        unawaited(controller.repeat());
     }
+  }
+
+  void _cancelDelay() {
+    _delayTimer?.cancel();
+    _delayTimer = null;
+    _scheduledDelay = null;
   }
 
   void _syncController() {
     _validateTiming();
+    if (lottieProgress != null) {
+      if (!_externallyControlled) {
+        _cancelDelay();
+        _controller?.stop();
+        _hasCompletedInitialDelay = true;
+        _externallyControlled = true;
+      }
+      return;
+    }
+
+    if (_controller == null) {
+      final binding = WidgetsBinding.instance;
+      binding.addObserver(this);
+      _canAnimateForLifecycle =
+          binding.lifecycleState == null ||
+          binding.lifecycleState == AppLifecycleState.resumed;
+      _controller = AnimationController(
+        vsync: this,
+        value: lastPaintedProgress,
+      );
+    } else if (_externallyControlled) {
+      _controller!.value = lastPaintedProgress;
+    }
+    _externallyControlled = false;
+
     if (!_shouldAnimate()) {
-      _delayTimer?.cancel();
-      _delayTimer = null;
-      _scheduledDelay = null;
-      _controller.stop();
+      _cancelDelay();
+      _controller!.stop();
       return;
     }
 
     if (_hasCompletedInitialDelay || lottieDelay == Duration.zero) {
       _hasCompletedInitialDelay = true;
-      _delayTimer?.cancel();
-      _delayTimer = null;
-      _scheduledDelay = null;
+      _cancelDelay();
       _startPlayback();
       return;
     }
@@ -133,16 +163,6 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   }
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: lottieNativeDuration,
-    );
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncController();
@@ -156,9 +176,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
+    if (_controller != null) WidgetsBinding.instance.removeObserver(this);
     _delayTimer?.cancel();
-    _controller.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -261,7 +281,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -288,7 +308,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -316,7 +336,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -343,7 +363,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -370,7 +390,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -397,7 +417,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -424,7 +444,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -451,7 +471,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -478,7 +498,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -505,7 +525,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -532,7 +552,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -559,7 +579,7 @@ abstract final class $Lotties {
     double? height,
     bool maintainAspectRatio = true,
     bool clip = true,
-    double? progress,
+    Animation<double>? progress,
     Duration delay = Duration.zero,
     Duration? duration,
     LottiePlayback playback = LottiePlayback.once,
@@ -674,8 +694,8 @@ class _AlphaMatte extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -701,6 +721,11 @@ class _AlphaMatteState extends State<_AlphaMatte>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_AlphaMatte> {
+  _AlphaMattePainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -711,7 +736,7 @@ class _AlphaMatteState extends State<_AlphaMatte>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -736,21 +761,20 @@ class _AlphaMatteState extends State<_AlphaMatte>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _AlphaMattePainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _AlphaMatte._lottieWidth,
+      canvasScaleY: height / _AlphaMatte._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _AlphaMattePainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _AlphaMatte._lottieWidth,
-            canvasScaleY: height / _AlphaMatte._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -758,20 +782,20 @@ class _AlphaMatteState extends State<_AlphaMatte>
 
 class _AlphaMattePainter extends CustomPainter {
   _AlphaMattePainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -808,7 +832,7 @@ class _AlphaMattePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(59.999999, progress * _AlphaMatte._totalFrames);
 
     canvas.save();
@@ -818,6 +842,7 @@ class _AlphaMattePainter extends CustomPainter {
     _draw0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _draw0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -904,11 +929,10 @@ class _AlphaMattePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AlphaMattePainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -1240,8 +1264,8 @@ class _CataquiJobCardsCarousel extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -1271,6 +1295,9 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
   _CataquiJobCardsCarouselPainter? _painter;
 
   @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
+  @override
   double? get lottieWidgetWidth => widget.width;
 
   @override
@@ -1280,7 +1307,7 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -1306,8 +1333,8 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
   @override
   Widget buildPainter({required double width, required double height}) {
     final painter = _CataquiJobCardsCarouselPainter(
-      animationProgress: widget.progress == null ? _controller : null,
-      fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _CataquiJobCardsCarousel._lottieWidth,
       canvasScaleY: height / _CataquiJobCardsCarousel._lottieHeight,
       canvasRect: Rect.fromLTWH(0, 0, width, height),
@@ -1333,20 +1360,20 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
 
 class _CataquiJobCardsCarouselPainter extends CustomPainter {
   _CataquiJobCardsCarouselPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -11661,7 +11688,7 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(
       1079.999999,
       progress * _CataquiJobCardsCarousel._totalFrames,
@@ -11685,6 +11712,7 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     _drawJobCard01FrontInstance0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawJobCard01FrontInstance0(
@@ -12720,11 +12748,10 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CataquiJobCardsCarouselPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -12805,8 +12832,8 @@ class _ColorFills extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -12832,6 +12859,11 @@ class _ColorFillsState extends State<_ColorFills>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_ColorFills> {
+  _ColorFillsPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -12842,7 +12874,7 @@ class _ColorFillsState extends State<_ColorFills>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -12867,21 +12899,20 @@ class _ColorFillsState extends State<_ColorFills>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _ColorFillsPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _ColorFills._lottieWidth,
+      canvasScaleY: height / _ColorFills._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _ColorFillsPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _ColorFills._lottieWidth,
-            canvasScaleY: height / _ColorFills._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -12889,20 +12920,20 @@ class _ColorFillsState extends State<_ColorFills>
 
 class _ColorFillsPainter extends CustomPainter {
   _ColorFillsPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -12980,7 +13011,7 @@ class _ColorFillsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(20.999999, progress * _ColorFills._totalFrames);
 
     canvas.save();
@@ -12990,6 +13021,7 @@ class _ColorFillsPainter extends CustomPainter {
     _drawSwatches0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawSwatches0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -13017,11 +13049,10 @@ class _ColorFillsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ColorFillsPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -13078,8 +13109,8 @@ class _ColorStroke extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -13105,6 +13136,11 @@ class _ColorStrokeState extends State<_ColorStroke>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_ColorStroke> {
+  _ColorStrokePainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -13115,7 +13151,7 @@ class _ColorStrokeState extends State<_ColorStroke>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -13140,21 +13176,20 @@ class _ColorStrokeState extends State<_ColorStroke>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _ColorStrokePainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _ColorStroke._lottieWidth,
+      canvasScaleY: height / _ColorStroke._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _ColorStrokePainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _ColorStroke._lottieWidth,
-            canvasScaleY: height / _ColorStroke._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -13162,20 +13197,20 @@ class _ColorStrokeState extends State<_ColorStroke>
 
 class _ColorStrokePainter extends CustomPainter {
   _ColorStrokePainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -13310,7 +13345,7 @@ class _ColorStrokePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(30.999999, progress * _ColorStroke._totalFrames);
 
     canvas.save();
@@ -13321,6 +13356,7 @@ class _ColorStrokePainter extends CustomPainter {
     _drawLine0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawLine0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -13361,11 +13397,10 @@ class _ColorStrokePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ColorStrokePainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -13419,8 +13454,8 @@ class _CurvedMotion extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -13446,6 +13481,11 @@ class _CurvedMotionState extends State<_CurvedMotion>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_CurvedMotion> {
+  _CurvedMotionPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -13456,7 +13496,7 @@ class _CurvedMotionState extends State<_CurvedMotion>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -13481,21 +13521,20 @@ class _CurvedMotionState extends State<_CurvedMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _CurvedMotionPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _CurvedMotion._lottieWidth,
+      canvasScaleY: height / _CurvedMotion._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _CurvedMotionPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _CurvedMotion._lottieWidth,
-            canvasScaleY: height / _CurvedMotion._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -13503,20 +13542,20 @@ class _CurvedMotionState extends State<_CurvedMotion>
 
 class _CurvedMotionPainter extends CustomPainter {
   _CurvedMotionPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -13758,7 +13797,7 @@ class _CurvedMotionPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(29.999999, progress * _CurvedMotion._totalFrames);
 
     canvas.save();
@@ -13768,6 +13807,7 @@ class _CurvedMotionPainter extends CustomPainter {
     _drawMovingDot0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawMovingDot0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -13789,11 +13829,10 @@ class _CurvedMotionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CurvedMotionPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -13847,8 +13886,8 @@ class _DashedLine extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -13874,6 +13913,11 @@ class _DashedLineState extends State<_DashedLine>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_DashedLine> {
+  _DashedLinePainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -13884,7 +13928,7 @@ class _DashedLineState extends State<_DashedLine>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -13909,21 +13953,20 @@ class _DashedLineState extends State<_DashedLine>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _DashedLinePainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _DashedLine._lottieWidth,
+      canvasScaleY: height / _DashedLine._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _DashedLinePainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _DashedLine._lottieWidth,
-            canvasScaleY: height / _DashedLine._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -13931,20 +13974,20 @@ class _DashedLineState extends State<_DashedLine>
 
 class _DashedLinePainter extends CustomPainter {
   _DashedLinePainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -13958,7 +14001,7 @@ class _DashedLinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(59.999999, progress * _DashedLine._totalFrames);
 
     canvas.save();
@@ -13968,6 +14011,7 @@ class _DashedLinePainter extends CustomPainter {
     _drawDashedLine0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawDashedLine0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -14043,11 +14087,10 @@ class _DashedLinePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _DashedLinePainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -14104,8 +14147,8 @@ class _EllipseSize extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -14131,6 +14174,11 @@ class _EllipseSizeState extends State<_EllipseSize>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_EllipseSize> {
+  _EllipseSizePainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -14141,7 +14189,7 @@ class _EllipseSizeState extends State<_EllipseSize>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -14166,21 +14214,20 @@ class _EllipseSizeState extends State<_EllipseSize>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _EllipseSizePainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _EllipseSize._lottieWidth,
+      canvasScaleY: height / _EllipseSize._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _EllipseSizePainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _EllipseSize._lottieWidth,
-            canvasScaleY: height / _EllipseSize._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -14188,20 +14235,20 @@ class _EllipseSizeState extends State<_EllipseSize>
 
 class _EllipseSizePainter extends CustomPainter {
   _EllipseSizePainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -14268,7 +14315,7 @@ class _EllipseSizePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(59.999999, progress * _EllipseSize._totalFrames);
 
     canvas.save();
@@ -14279,6 +14326,7 @@ class _EllipseSizePainter extends CustomPainter {
     _draw0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _draw0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -14313,11 +14361,10 @@ class _EllipseSizePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _EllipseSizePainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -14371,8 +14418,8 @@ class _GroupMotion extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -14398,6 +14445,11 @@ class _GroupMotionState extends State<_GroupMotion>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_GroupMotion> {
+  _GroupMotionPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -14408,7 +14460,7 @@ class _GroupMotionState extends State<_GroupMotion>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -14433,21 +14485,20 @@ class _GroupMotionState extends State<_GroupMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _GroupMotionPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _GroupMotion._lottieWidth,
+      canvasScaleY: height / _GroupMotion._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _GroupMotionPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _GroupMotion._lottieWidth,
-            canvasScaleY: height / _GroupMotion._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -14455,20 +14506,20 @@ class _GroupMotionState extends State<_GroupMotion>
 
 class _GroupMotionPainter extends CustomPainter {
   _GroupMotionPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -14597,7 +14648,7 @@ class _GroupMotionPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(30.999999, progress * _GroupMotion._totalFrames);
 
     canvas.save();
@@ -14607,6 +14658,7 @@ class _GroupMotionPainter extends CustomPainter {
     _draw0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _draw0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -14650,11 +14702,10 @@ class _GroupMotionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GroupMotionPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -14708,8 +14759,8 @@ class _PathMorph extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -14735,6 +14786,11 @@ class _PathMorphState extends State<_PathMorph>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_PathMorph> {
+  _PathMorphPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -14745,7 +14801,7 @@ class _PathMorphState extends State<_PathMorph>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -14770,21 +14826,20 @@ class _PathMorphState extends State<_PathMorph>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _PathMorphPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _PathMorph._lottieWidth,
+      canvasScaleY: height / _PathMorph._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _PathMorphPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _PathMorph._lottieWidth,
-            canvasScaleY: height / _PathMorph._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -14792,20 +14847,20 @@ class _PathMorphState extends State<_PathMorph>
 
 class _PathMorphPainter extends CustomPainter {
   _PathMorphPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -14878,7 +14933,7 @@ class _PathMorphPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(59.999999, progress * _PathMorph._totalFrames);
 
     canvas.save();
@@ -14888,6 +14943,7 @@ class _PathMorphPainter extends CustomPainter {
     _drawMorph0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawMorph0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -14904,11 +14960,10 @@ class _PathMorphPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PathMorphPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -14962,8 +15017,8 @@ class _Pulse extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -14989,6 +15044,11 @@ class _PulseState extends State<_Pulse>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_Pulse> {
+  _PulsePainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -14999,7 +15059,7 @@ class _PulseState extends State<_Pulse>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -15024,21 +15084,20 @@ class _PulseState extends State<_Pulse>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _PulsePainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _Pulse._lottieWidth,
+      canvasScaleY: height / _Pulse._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _PulsePainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _Pulse._lottieWidth,
-            canvasScaleY: height / _Pulse._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -15046,20 +15105,20 @@ class _PulseState extends State<_Pulse>
 
 class _PulsePainter extends CustomPainter {
   _PulsePainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -15131,7 +15190,7 @@ class _PulsePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(29.999999, progress * _Pulse._totalFrames);
 
     canvas.save();
@@ -15141,6 +15200,7 @@ class _PulsePainter extends CustomPainter {
     _drawFixture0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawFixture0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -15164,11 +15224,10 @@ class _PulsePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PulsePainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -15222,8 +15281,8 @@ class _RotatingCutout extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -15249,6 +15308,11 @@ class _RotatingCutoutState extends State<_RotatingCutout>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_RotatingCutout> {
+  _RotatingCutoutPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -15259,7 +15323,7 @@ class _RotatingCutoutState extends State<_RotatingCutout>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -15284,21 +15348,20 @@ class _RotatingCutoutState extends State<_RotatingCutout>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _RotatingCutoutPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _RotatingCutout._lottieWidth,
+      canvasScaleY: height / _RotatingCutout._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _RotatingCutoutPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _RotatingCutout._lottieWidth,
-            canvasScaleY: height / _RotatingCutout._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -15306,20 +15369,20 @@ class _RotatingCutoutState extends State<_RotatingCutout>
 
 class _RotatingCutoutPainter extends CustomPainter {
   _RotatingCutoutPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -15379,7 +15442,7 @@ class _RotatingCutoutPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(30.999999, progress * _RotatingCutout._totalFrames);
 
     canvas.save();
@@ -15389,6 +15452,7 @@ class _RotatingCutoutPainter extends CustomPainter {
     _draw0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _draw0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -15405,11 +15469,10 @@ class _RotatingCutoutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RotatingCutoutPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
@@ -15463,8 +15526,8 @@ class _TrimPath extends StatefulWidget {
   /// Whether painting is clipped to the Lottie canvas bounds.
   final bool clip;
 
-  /// Fixed animation progress from 0 to 1.
-  final double? progress;
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
 
   /// Non-negative time to wait once before automatic playback starts.
   final Duration delay;
@@ -15490,6 +15553,11 @@ class _TrimPathState extends State<_TrimPath>
         SingleTickerProviderStateMixin,
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_TrimPath> {
+  _TrimPathPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
   @override
   double? get lottieWidgetWidth => widget.width;
 
@@ -15500,7 +15568,7 @@ class _TrimPathState extends State<_TrimPath>
   bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
 
   @override
-  double? get lottieProgress => widget.progress;
+  Animation<double>? get lottieProgress => widget.progress;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -15525,21 +15593,20 @@ class _TrimPathState extends State<_TrimPath>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final painter = _TrimPathPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _TrimPath._lottieWidth,
+      canvasScaleY: height / _TrimPath._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
     return SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: _TrimPathPainter(
-            animationProgress: widget.progress == null ? _controller : null,
-            fixedProgress: (widget.progress ?? 0).clamp(0, 1).toDouble(),
-            canvasScaleX: width / _TrimPath._lottieWidth,
-            canvasScaleY: height / _TrimPath._lottieHeight,
-            canvasRect: Rect.fromLTWH(0, 0, width, height),
-            clip: widget.clip,
-            overrides: widget.overrides,
-          ),
-          size: Size(width, height),
-        ),
+        child: CustomPaint(painter: painter, size: Size(width, height)),
       ),
     );
   }
@@ -15547,20 +15614,20 @@ class _TrimPathState extends State<_TrimPath>
 
 class _TrimPathPainter extends CustomPainter {
   _TrimPathPainter({
-    required this._fixedProgress,
+    required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
     required this._canvasRect,
     required this.clip,
     required this.overrides,
-    this._animationProgress,
+    required this._animationProgress,
   }) : super(repaint: _animationProgress);
 
-  final double _fixedProgress;
+  double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
   final Rect _canvasRect;
-  final Animation<double>? _animationProgress;
+  final Animation<double> _animationProgress;
 
   final bool clip;
 
@@ -15671,7 +15738,7 @@ class _TrimPathPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final progress = _animationProgress?.value ?? _fixedProgress;
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(29.999999, progress * _TrimPath._totalFrames);
 
     canvas.save();
@@ -15681,6 +15748,7 @@ class _TrimPathPainter extends CustomPainter {
     _drawLine0(canvas, frame, 1);
 
     canvas.restore();
+    _lastPaintedProgress = progress;
   }
 
   void _drawLine0(Canvas canvas, double frame, double inheritedOpacity) {
@@ -15709,11 +15777,10 @@ class _TrimPathPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TrimPathPainter oldDelegate) {
-    return oldDelegate._fixedProgress != _fixedProgress ||
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
-        oldDelegate._animationProgress != _animationProgress ||
         oldDelegate.clip != clip ||
         oldDelegate.overrides != overrides;
   }
