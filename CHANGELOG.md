@@ -1,4 +1,4 @@
-## Unreleased
+## 0.19.0
 
 - **Breaking change.** Generated Lottie widgets now accept `Animation<double>?`
   for `progress`. Regenerate your assets and replace numeric values with
