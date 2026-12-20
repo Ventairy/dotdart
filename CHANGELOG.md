@@ -1,3 +1,12 @@
+## 0.20.0
+
+- Lottie strokes can animate width and opacity. Multiple strokes on the same
+  shape now draw in stacking order, including strokes that share a trim path.
+- Animated strokes can reuse a fixed background at the displayed size.
+  Matching widgets share the image until the last one is removed.
+- Paths that omit the closed flag stay open, so checkmarks and other open
+  strokes no longer gain an extra segment.
+
 ## 0.19.0
 
 - **Breaking change.** Generated Lottie widgets now accept `Animation<double>?`

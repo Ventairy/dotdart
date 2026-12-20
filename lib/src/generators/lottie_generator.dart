@@ -28,7 +28,9 @@ class LottieGenerator {
 
   late final List<_CurveEntry> _curves = _extractCurves();
   late final String _widgetSource = _generateWidgetClass();
-  final _heldTrimTimes = <String, double>{};
+  final _heldTrimEnds = <String, LottieScalarKeyframe>{};
+  final _scaledTrims = <String>{};
+  final _strokeScalars = <LottieAnimatedScalar, String>{};
   final _dashedPaths = <({LottieStroke stroke, String path, bool staticGeometry}), String>{};
 
   /// Returns the constructor parameters of the generated widget.
@@ -116,6 +118,79 @@ class LottieGenerator {
 
   /// Widget class name derived from the source file.
   String get widgetClassName => '_${Naming.widgetClassName(sourcePath)}';
+
+  /// Whether a stack of fixed paints can be shared behind animated strokes.
+  bool get requiresLottieBackdrop => _backdropGroups > 0;
+
+  late final int _backdropGroups = _countBackdropGroups();
+
+  int _countBackdropGroups() {
+    final entry = _renderLayers.singleOrNull;
+    if (entry == null || _isDefinitelyEmptyLayer(entry)) return 0;
+    final layer = entry.layer;
+    if (layer.referenceId != null ||
+        layer.text != null ||
+        layer.masks.isNotEmpty ||
+        layer.matte != LottieMatte.none ||
+        layer.parentIndex != null ||
+        layer.shapeGroups.length < 2 ||
+        _shapeTreeFor(layer) != null) {
+      return 0;
+    }
+
+    // The recorded coordinates must be the same as the clipped composition.
+    for (final (property, identity) in [
+      (layer.opacity, 100.0),
+      (layer.positionX, 0.0),
+      (layer.positionY, 0.0),
+      (layer.rotation, 0.0),
+      (layer.scaleX, 100.0),
+      (layer.scaleY, 100.0),
+    ]) {
+      if (_hasAnimatedValue(property) || _staticScalarValue(property, fallback: identity) != identity) return 0;
+    }
+    if ((layer.anchorX ?? 0) != 0 || (layer.anchorY ?? 0) != 0) return 0;
+    if (!layer.shapeGroups
+        .expand((group) => group.items)
+        .whereType<LottieStroke>()
+        .any((stroke) => stroke.canDraw && (stroke.animatedOpacity != null || stroke.animatedWidth != null))) {
+      return 0;
+    }
+
+    // Stop at the first changing group. Moving even one paint across it changes compositing.
+    var count = 0;
+    var draws = 0;
+    for (final group in layer.shapeGroups.reversed) {
+      if (group.repeater != null ||
+          _groupTransforms(group).any(_animatedTransform) ||
+          !group.items.every(_isFixedItem)) {
+        break;
+      }
+      count++;
+      if (!_isDefinitelyEmptyGroup(group)) {
+        final parts = _groupParts(group);
+        if (parts.shapes.isNotEmpty) draws += parts.paints.length;
+      }
+    }
+    return draws >= 4 ? count : 0;
+  }
+
+  bool _isFixedItem(LottieShape item) => switch (item) {
+    LottieRect() => !item.hasAnimatedSize,
+    LottieEllipse() => !item.hasAnimatedSize,
+    LottiePath() => !item.hasAnimatedGeometry,
+    LottieFill() => item.palette == null,
+    LottieStroke() =>
+      item.palette == null && item.animatedWidth == null && item.animatedOpacity == null && item.dashLengths.isEmpty,
+    LottieGroupTransform() => true,
+    LottieGroup() || LottieTrimPath() => false,
+  };
+
+  /// Whether a small stroke stack needs the Impeller capability check.
+  bool get requiresImageFilter {
+    generateWidgetClass();
+    return _scaledTrims.isNotEmpty;
+  }
 
   /// Whether the generated painter uses Flutter path metrics.
   bool get requiresPathMetrics {
@@ -425,8 +500,11 @@ class LottieGenerator {
       final layer = entry.layer;
       final properties = <LottieAnimatedScalar?>[
         for (final shape in _layerShapes(layer)) _paletteOf(shape)?.timing,
-        for (final stroke in _layerShapes(layer).whereType<LottieStroke>())
+        for (final stroke in _layerShapes(layer).whereType<LottieStroke>()) ...[
+          stroke.animatedOpacity,
+          stroke.animatedWidth,
           if (stroke.dashLengths.isNotEmpty) stroke.dashOffset,
+        ],
         for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[rect.animatedWidth, rect.animatedHeight],
         for (final ellipse in _layerShapes(layer).whereType<LottieEllipse>()) ...[
           ellipse.animatedWidth,
@@ -598,6 +676,7 @@ class LottieGenerator {
     b.writeln('        _DotdartLottieAnimationState<$className> {');
     b.writeln();
     b.writeln('  _${baseName}Painter? _painter;');
+    if (requiresLottieBackdrop) b.writeln('  _DotdartLottieBackdrop? _backdrop;');
     b.writeln();
     b.writeln('  @override');
     b.writeln('  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;');
@@ -638,7 +717,23 @@ class LottieGenerator {
 
     b.writeln('  @override');
     b.writeln('  Widget buildPainter({required double width, required double height}) {');
+    if (requiresLottieBackdrop) {
+      final colors = {
+        for (final group in animation.layers.single.shapeGroups.reversed.take(_backdropGroups))
+          for (final item in group.items)
+            if (customizations.colorByShape[item] case final param?) 'widget.overrides.${param.name}',
+      };
+      b.writeln(
+        '    final density = MediaQuery.maybeDevicePixelRatioOf(context) ?? View.of(context).devicePixelRatio;',
+      );
+      b.writeln('    _backdrop = _DotdartLottieBackdrop.resolve(');
+      b.writeln('      previous: _backdrop, artwork: ($className, ${colors.join(', ')}),');
+      b.writeln('      width: width * density, height: height * density,');
+      b.writeln('      enabled: widget.clip && widget.progress is! AlwaysStoppedAnimation<double>,');
+      b.writeln('    );');
+    }
     b.writeln('    final painter = _${baseName}Painter(');
+    if (requiresLottieBackdrop) b.writeln('      backdrop: _backdrop,');
     b.writeln('      animationProgress: widget.progress ?? _controller!,');
     b.writeln('      lastPaintedProgress: lastPaintedProgress,');
     b.writeln('      canvasScaleX: width / $className._lottieWidth,');
@@ -661,11 +756,12 @@ class LottieGenerator {
     b.writeln('      ),');
     b.writeln('    );');
     b.writeln('  }');
-    if (hasPainterResources) {
+    if (hasPainterResources || requiresLottieBackdrop) {
       b.writeln();
       b.writeln('  @override');
       b.writeln('  void dispose() {');
-      b.writeln('    _painter?.disposeResources();');
+      if (requiresLottieBackdrop) b.writeln('    _backdrop?.release();');
+      if (hasPainterResources) b.writeln('    _painter?.disposeResources();');
       b.writeln('    super.dispose();');
       b.writeln('  }');
     }
@@ -683,6 +779,7 @@ class LottieGenerator {
     final activeMatteModes = _activeMatteModes();
     b.writeln('class _$baseName' + 'Painter extends CustomPainter {');
     b.writeln('  _$baseName' + 'Painter({');
+    if (requiresLottieBackdrop) b.writeln('    required this._backdrop,');
     b.writeln('    required this._lastPaintedProgress,');
     b.writeln('    required this._canvasScaleX,');
     b.writeln('    required this._canvasScaleY,');
@@ -695,6 +792,7 @@ class LottieGenerator {
     b.writeln('  }) : super(repaint: _animationProgress);');
     b.writeln();
 
+    if (requiresLottieBackdrop) b.writeln('  final _DotdartLottieBackdrop? _backdrop;');
     b.writeln('  double _lastPaintedProgress;');
     b.writeln('  final double _canvasScaleX;');
     b.writeln('  final double _canvasScaleY;');
@@ -743,6 +841,19 @@ class LottieGenerator {
     // ── Path data ──
     _writeGeometryData(b);
     _writePathData(b);
+    if (_scaledTrims.isNotEmpty) {
+      // The Skia Android small-path atlas rebuilds a distance field when stroke geometry changes.
+      // Changing local units by a power of two keeps the device geometry and trim lengths intact.
+      b.writeln('  static final _strokeUnits = ImageFilter.isShaderFilterSupported ? 1.0 : 32.0;');
+      b.writeln('  static final _strokeMatrix = Matrix4.diagonal3Values(_strokeUnits, _strokeUnits, 1).storage;');
+      for (final suffix in _scaledTrims) {
+        b.writeln('  static final _scaledSource$suffix = _trimSourcePath$suffix.transform(_strokeMatrix);');
+        final held = _heldTrimEnds[suffix];
+        if (held != null && held.start < 100) {
+          b.writeln('  static final _scaledHeld$suffix = _heldTrim$suffix.transform(_strokeMatrix);');
+        }
+      }
+    }
     _writeTextPainterData(b, customizations);
 
     // ── Keyframe evaluation helpers ──
@@ -794,6 +905,25 @@ class LottieGenerator {
       );
     }
 
+    if (requiresLottieBackdrop) {
+      final layer = animation.layers.single;
+      b.writeln('  void _drawBackdrop(Canvas canvas) {');
+      b.writeln('    const layerOpacity = 1.0;');
+      _writeFlatGroups(
+        b,
+        layer,
+        0,
+        customizations,
+        renderMode: _LottieRenderMode.normal,
+        from: layer.shapeGroups.length - 1,
+        through: layer.shapeGroups.length - _backdropGroups,
+      );
+      b.writeln('  }');
+    }
+
+    for (final entry in _strokeScalars.entries) {
+      _writeScalarKeyframes(b, entry.value, entry.key, _curves);
+    }
     if (_dashedPaths.isNotEmpty) _writeDashHelpers(b);
 
     // ── shouldRepaint ──
@@ -804,6 +934,7 @@ class LottieGenerator {
     b.writeln('        || oldDelegate._canvasScaleY != _canvasScaleY');
     b.writeln('        || oldDelegate._canvasRect != _canvasRect');
     b.writeln('        || oldDelegate.clip != clip');
+    if (requiresLottieBackdrop) b.writeln('        || oldDelegate._backdrop != _backdrop');
     if (_hasOverrides(customizations)) {
       b.writeln('        || oldDelegate.overrides != overrides');
     }
@@ -1357,6 +1488,9 @@ class LottieGenerator {
         final compoundFill = _canUseCompoundFill(fill: parts.fill, shapes: parts.shapes);
         final compoundStroke = _canUseCompoundStroke(fill: parts.fill, stroke: parts.stroke, shapes: parts.shapes);
         if (parts.trim != null) {
+          if (_usesSmallStrokeSpace(parts.shapes, parts.paints)) {
+            _scaledTrims.add('${layerIndex}_$groupIndex');
+          }
           _writeCompoundPathDeclaration(
             b,
             name: '_trimSourcePath${layerIndex}_$groupIndex',
@@ -1372,11 +1506,13 @@ class LottieGenerator {
           final heldEnd = _heldTrimEnd(parts.trim!, layer);
           if (heldEnd != null) {
             final suffix = '${layerIndex}_$groupIndex';
-            _heldTrimTimes[suffix] = heldEnd.time;
-            b.writeln(
-              '  static final Path _heldTrim$suffix = _trimPath( '
-              '_trimSourcePath$suffix, _trimMetrics$suffix, 0, 0, ${_fmt(heldEnd.start)}, 0, sequential: false);',
-            );
+            _heldTrimEnds[suffix] = heldEnd;
+            if (heldEnd.start < 100) {
+              b.writeln(
+                '  static final Path _heldTrim$suffix = _trimPath( '
+                '_trimSourcePath$suffix, _trimMetrics$suffix, 0, 0, ${_fmt(heldEnd.start)}, 0, sequential: false);',
+              );
+            }
           }
           if (parts.trim!.mode == LottieTrimPathMode.sequential) {
             b.writeln(
@@ -2480,9 +2616,40 @@ class LottieGenerator {
       );
       return;
     }
+    if (requiresLottieBackdrop) {
+      b.writeln('    final backdrop = _backdrop;');
+      b.writeln('    if (backdrop == null) {');
+      b.writeln('      _drawBackdrop(canvas);');
+      b.writeln('    } else {');
+      b.writeln('      const bounds = Rect.fromLTWH(0,0,${animation.width},${animation.height});');
+      b.writeln('      if (!backdrop.drawIfReady(canvas, bounds)) {');
+      b.writeln('        backdrop.prepare(canvas, bounds, _drawBackdrop);');
+      b.writeln('      }');
+      b.writeln('    }');
+    }
+    _writeFlatGroups(
+      b,
+      layer,
+      layerIndex,
+      customizations,
+      renderMode: renderMode,
+      from: layer.shapeGroups.length - _backdropGroups - 1,
+      through: 0,
+    );
+  }
+
+  void _writeFlatGroups(
+    StringBuffer b,
+    LottieLayer layer,
+    int layerIndex,
+    _CustomizationPlan customizations, {
+    required _LottieRenderMode renderMode,
+    required int from,
+    required int through,
+  }) {
     final prefixes = _flatGroupTransformPrefixes(layer, layerIndex);
     final active = <LottieGroupTransform>[];
-    for (var groupIndex = layer.shapeGroups.length - 1; groupIndex >= 0; groupIndex--) {
+    for (var groupIndex = from; groupIndex >= through; groupIndex--) {
       final group = layer.shapeGroups[groupIndex];
       if (_isDefinitelyEmptyGroup(group) || _groupParts(group).shapes.isEmpty) continue;
       final ancestors = group.ancestorTransforms.where(_hasGroupGeometryTransform).toList();
@@ -2603,7 +2770,6 @@ class LottieGenerator {
         );
     final pathName = animated ? '$name(frame)' : name;
     final fillPaint = renderMode.fillPaint;
-    final strokePaint = renderMode.strokePaint;
     switch (entry.paint) {
       case final LottieFill fill:
         final opacity = _fmt(fill.opacity / 100 * groupOpacity);
@@ -2611,18 +2777,14 @@ class LottieGenerator {
         b.writeln('    final treeFillPaint${groupId}_${entry.itemIndex} = $fillPaint$setup;');
         b.writeln('    canvas.drawPath($pathName, treeFillPaint${groupId}_${entry.itemIndex});');
       case final LottieStroke stroke:
-        final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-        final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-        b.writeln(
-          '    final treeStrokePaint${groupId}_${entry.itemIndex} = $strokePaint..color = $colorRef'
-          '..strokeWidth = ${_fmt(stroke.width)}..strokeCap = ${_lineCap(stroke.lineCap)}'
-          '..strokeJoin = ${_lineJoin(stroke.lineJoin)};',
-        );
-        _writeStrokeDraw(
+        _writeStroke(
           b,
           stroke,
-          pathName,
-          'treeStrokePaint${groupId}_${entry.itemIndex}',
+          customizations,
+          groupOpacity,
+          renderMode: renderMode,
+          paint: 'treeStrokePaint${groupId}_${entry.itemIndex}',
+          path: pathName,
           staticGeometry: !animated,
         );
       case _:
@@ -2705,7 +2867,8 @@ class LottieGenerator {
 
     b.writeln('    // Group: ${group.name}');
     final transforms = group.items.whereType<LottieGroupTransform>();
-    final hasTransform = transforms.any(_hasGroupGeometryTransform);
+    final hasTransform =
+        transforms.any(_hasGroupGeometryTransform) || _scaledTrims.contains('${layerIndex}_$groupIndex');
     final repeater = group.repeater;
     if (hasTransform || repeater != null) b.writeln('    canvas.save();');
     for (final transform in transforms) {
@@ -2718,8 +2881,7 @@ class LottieGenerator {
         b,
         layerIndex: layerIndex,
         groupIndex: groupIndex,
-        fill: fill,
-        stroke: stroke,
+        paints: parts.paints,
         trim: trim,
         customizations: customizations,
         groupOpacity: groupOpacity,
@@ -2756,22 +2918,21 @@ class LottieGenerator {
         renderMode: renderMode,
       );
     }
+    final paints = parts.paints.where((paint) => paint is LottieFill ? !compoundFill : !compoundStroke).toList();
     if (compoundStroke) {
       _writeDrawCompoundStrokePath(
         b,
         layerIndex,
         groupIndex,
-        stroke!,
+        parts.paints,
         customizations,
         groupOpacity,
         renderMode: renderMode,
       );
     }
 
-    for (var shapeIndex = 0; shapeIndex < shapes.length; shapeIndex++) {
+    for (var shapeIndex = 0; paints.isNotEmpty && shapeIndex < shapes.length; shapeIndex++) {
       final shape = shapes[shapeIndex];
-      final shapeFill = compoundFill ? null : fill;
-      final shapeStroke = compoundStroke ? null : stroke;
       if (shape is LottieRect) {
         _writeDrawRect(
           b,
@@ -2779,8 +2940,7 @@ class LottieGenerator {
           groupIndex,
           shapeIndex,
           shape,
-          shapeFill,
-          shapeStroke,
+          paints,
           customizations,
           groupOpacity,
           renderMode: renderMode,
@@ -2792,8 +2952,7 @@ class LottieGenerator {
           groupIndex,
           shapeIndex,
           shape,
-          shapeFill,
-          shapeStroke,
+          paints,
           customizations,
           groupOpacity,
           renderMode: renderMode,
@@ -2805,8 +2964,7 @@ class LottieGenerator {
           groupIndex,
           shapeIndex,
           shape,
-          shapeFill,
-          shapeStroke,
+          paints,
           customizations,
           groupOpacity,
           renderMode: renderMode,
@@ -2828,6 +2986,7 @@ class LottieGenerator {
   ({
     LottieFill? fill,
     LottieStroke? stroke,
+    List<LottieShape> paints,
     LottieTrimPath? trim,
     LottieGroupTransform? transform,
     List<LottieShape> shapes,
@@ -2845,7 +3004,7 @@ class LottieGenerator {
       if (item is LottieFill) {
         fill = item;
       } else if (item is LottieStroke) {
-        stroke = item;
+        if (item.canDraw) stroke = item;
       } else if (item is LottieTrimPath) {
         trim = item;
       } else if (item is LottieGroupTransform) {
@@ -2856,9 +3015,12 @@ class LottieGenerator {
     }
 
     if (fill != null && _isZeroOpacityPaint(fill)) fill = null;
-    if (stroke != null && _isZeroOpacityPaint(stroke)) stroke = null;
-
-    return (fill: fill, stroke: stroke, trim: trim, transform: transform, shapes: shapes);
+    // Lottie paints the first listed style on top of the styles below it.
+    final paints = [
+      for (final item in group.items.reversed)
+        if (identical(item, fill) || item is LottieStroke && item.canDraw) item,
+    ];
+    return (fill: fill, stroke: stroke, paints: paints, trim: trim, transform: transform, shapes: shapes);
   }
 
   Iterable<LottieShape> _layerShapes(LottieLayer layer) sync* {
@@ -2942,16 +3104,16 @@ class LottieGenerator {
     return true;
   }
 
+  bool _animatedTransform(LottieGroupTransform transform) =>
+      _hasAnimatedValue(transform.animatedPositionX) ||
+      _hasAnimatedValue(transform.animatedPositionY) ||
+      transform.animatedScaleX != null ||
+      transform.animatedScaleY != null ||
+      transform.animatedRotation != null;
+
   bool _containsAnimatedGroupTransform(LottieGroup group) {
     for (final item in group.items) {
-      if (item is LottieGroupTransform &&
-          (_hasAnimatedValue(item.animatedPositionX) ||
-              _hasAnimatedValue(item.animatedPositionY) ||
-              item.animatedScaleX != null ||
-              item.animatedScaleY != null ||
-              item.animatedRotation != null)) {
-        return true;
-      }
+      if (item is LottieGroupTransform && _animatedTransform(item)) return true;
       if (item is LottieGroup && _containsAnimatedGroupTransform(item)) return true;
     }
     return false;
@@ -3134,7 +3296,7 @@ class LottieGenerator {
     return fill == null && stroke != null && shapes.length > 1 && shapes.every((shape) => shape is LottiePath);
   }
 
-  // Only retain a partial path when the animation actually holds it at the end.
+  // Reuse the source path for a completed trim and cache only partial paths that hold.
   LottieScalarKeyframe? _heldTrimEnd(LottieTrimPath trim, LottieLayer layer) {
     if (trim.mode != LottieTrimPathMode.parallel ||
         _hasAnimatedValue(trim.start) ||
@@ -3145,22 +3307,37 @@ class LottieGenerator {
       return null;
     }
     final last = trim.end.keyframes.last;
-    if (last.start <= 0 || last.start >= 100 || last.time >= layer.outPoint - 1) return null;
+    if (last.start <= 0 || last.time >= layer.outPoint - 1) return null;
     return last;
+  }
+
+  // Skia's SmallPathRenderer considers local bounds up to 73 units.
+  // Restrict the alternate coordinate space to small solid strokes sharing a trim.
+  bool _usesSmallStrokeSpace(List<LottieShape> shapes, List<LottieShape> paints) {
+    if (shapes case [final LottiePath path]) {
+      if (path.hasAnimatedGeometry || path.vertices.isEmpty || paints.length < 2) return false;
+      if (paints.any((paint) => paint is! LottieStroke || paint.dashLengths.isNotEmpty)) return false;
+      if (!paints.whereType<LottieStroke>().any((stroke) => stroke.animatedWidth != null)) return false;
+      for (var axis = 0; axis < 2; axis++) {
+        final coordinates = path.vertices.map((vertex) => vertex[axis]);
+        if (coordinates.reduce(math.max) - coordinates.reduce(math.min) > 73) return false;
+      }
+      return true;
+    }
+    return false;
   }
 
   void _writeDrawTrimmedGroup(
     StringBuffer b, {
     required int layerIndex,
     required int groupIndex,
-    required LottieFill? fill,
-    required LottieStroke? stroke,
+    required List<LottieShape> paints,
     required LottieTrimPath trim,
     required _CustomizationPlan customizations,
     required double groupOpacity,
     required _LottieRenderMode renderMode,
   }) {
-    if (fill == null && stroke == null) return;
+    if (paints.isEmpty) return;
 
     final trimPrefix = '_keyframes${layerIndex}Trim$groupIndex';
     final start = _hasAnimatedValue(trim.start)
@@ -3182,34 +3359,43 @@ class LottieGenerator {
       LottieTrimPathMode.sequential => '_trimTotalLength$suffix',
     };
     final pathName = 'trimmedPath$suffix';
-    final heldTime = _heldTrimTimes[suffix];
-    final held = heldTime == null ? '' : 'frame >= ${_fmt(heldTime)} ? _heldTrim$suffix : ';
-    b.write('    final $pathName = ${held}_trimPath(');
+    final heldEnd = _heldTrimEnds[suffix];
+    final heldPath = heldEnd != null && heldEnd.start >= 100 ? '_trimSourcePath$suffix' : '_heldTrim$suffix';
+    final held = heldEnd == null ? '' : 'frame >= ${_fmt(heldEnd.time)} ? $heldPath : ';
+    final scaleStrokes = _scaledTrims.contains(suffix);
+    final declaration = scaleStrokes ? 'var' : 'final';
+    b.write('    $declaration $pathName = ${held}_trimPath(');
     b.writeln(
       '_trimSourcePath$suffix, _trimMetrics$suffix, $totalLength, $start, $end, $offset, '
       'sequential: $sequential);',
     );
 
-    final fillPaint = renderMode.fillPaint;
-    final strokePaint = renderMode.strokePaint;
-    if (fill != null) {
-      final opacity = _fmt(fill.opacity / 100 * groupOpacity);
-      final setup = _fillSetup(fill, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln('    final trimFillPaint$suffix = $fillPaint$setup;')
-        ..writeln('    canvas.drawPath($pathName, trimFillPaint$suffix);');
+    if (scaleStrokes) {
+      b.writeln('    if (_strokeUnits != 1) {');
+      b.writeln('      canvas.scale(1 / _strokeUnits);');
+      b.writeln('      if (identical($pathName, _trimSourcePath$suffix)) {');
+      b.writeln('        $pathName = _scaledSource$suffix;');
+      if (heldEnd != null && heldEnd.start < 100) {
+        b.writeln('      } else if (identical($pathName, _heldTrim$suffix)) {');
+        b.writeln('        $pathName = _scaledHeld$suffix;');
+      }
+      b.writeln('      } else {');
+      b.writeln('        $pathName = $pathName.transform(_strokeMatrix);');
+      b.writeln('      }');
+      b.writeln('    }');
     }
-    if (stroke != null) {
-      final cap = _lineCap(stroke.lineCap);
-      final join = _lineJoin(stroke.lineJoin);
-      final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-      final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b.writeln(
-        '    final trimStrokePaint$suffix = $strokePaint..color = $colorRef'
-        '..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-      );
-      _writeStrokeDraw(b, stroke, pathName, 'trimStrokePaint$suffix', staticGeometry: false);
-    }
+    _writePaints(
+      b,
+      paints,
+      customizations,
+      groupOpacity,
+      renderMode: renderMode,
+      path: pathName,
+      suffix: suffix,
+      scaleStrokes: scaleStrokes,
+      prefix: 'trim',
+      staticGeometry: false,
+    );
   }
 
   bool _canUseCompoundFill({required LottieFill? fill, required List<LottieShape> shapes}) {
@@ -3246,7 +3432,7 @@ class LottieGenerator {
     StringBuffer b,
     int layerIndex,
     int groupIndex,
-    LottieStroke stroke,
+    List<LottieShape> paints,
     _CustomizationPlan customizations,
     double groupOpacity, {
     required _LottieRenderMode renderMode,
@@ -3256,18 +3442,22 @@ class LottieGenerator {
         .shapes
         .whereType<LottiePath>()
         .any((path) => path.hasAnimatedGeometry);
-    final pathName = animated ? '$name(frame)' : name;
-    final paintName = 'compoundStrokePaint$groupIndex';
-    final cap = _lineCap(stroke.lineCap);
-    final join = _lineJoin(stroke.lineJoin);
-    final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-    final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-
-    b.writeln(
-      '    final $paintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
+    var pathName = animated ? '$name(frame)' : name;
+    if (animated && paints.length > 1) {
+      b.writeln('    final sharedCompoundPath$groupIndex = $pathName;');
+      pathName = 'sharedCompoundPath$groupIndex';
+    }
+    _writePaints(
+      b,
+      paints,
+      customizations,
+      groupOpacity,
+      renderMode: renderMode,
+      path: pathName,
+      suffix: '$groupIndex',
+      prefix: 'compound',
+      staticGeometry: !animated,
     );
-
-    _writeStrokeDraw(b, stroke, pathName, paintName, staticGeometry: !animated);
   }
 
   void _writeDrawRect(
@@ -3276,49 +3466,26 @@ class LottieGenerator {
     int groupIndex,
     int shapeIndex,
     LottieRect rect,
-    LottieFill? fill,
-    LottieStroke? stroke,
+    List<LottieShape> paints,
     _CustomizationPlan customizations,
     double groupOpacity, {
     required _LottieRenderMode renderMode,
   }) {
-    if (fill == null && stroke == null) return;
-
     final suffix = '${groupIndex}_$shapeIndex';
     final name = '_rrect${layerIndex}_${groupIndex}_$shapeIndex';
     final bodyName = rect.hasAnimatedSize ? 'rect$suffix' : name;
     if (rect.hasAnimatedSize) b.writeln('    final $bodyName = $name(frame);');
-    final fillPaintName = 'fillPaint$suffix';
-    final strokePaintName = 'strokePaint$suffix';
-
-    if (fill != null) {
-      final opacity = _fmt(fill.opacity / 100 * groupOpacity);
-      final setup = _fillSetup(fill, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln('    final $fillPaintName = ${renderMode.fillPaint}$setup;')
-        ..writeln('    canvas.drawRRect($bodyName, $fillPaintName);');
-    }
-
-    if (stroke != null) {
-      final cap = _lineCap(stroke.lineCap);
-      final join = _lineJoin(stroke.lineJoin);
-      final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-      final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b.writeln(
-        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-      );
-      if (stroke.dashLengths.isEmpty) {
-        b.writeln('    canvas.drawRRect($bodyName, $strokePaintName);');
-      } else {
-        _writeStrokeDraw(
-          b,
-          stroke,
-          '(Path()..addRRect($bodyName))',
-          strokePaintName,
-          staticGeometry: !rect.hasAnimatedSize,
-        );
-      }
-    }
+    _writePaints(
+      b,
+      paints,
+      customizations,
+      groupOpacity,
+      renderMode: renderMode,
+      path: '(Path()..addRRect($bodyName))',
+      draw: 'canvas.drawRRect($bodyName',
+      suffix: suffix,
+      staticGeometry: !rect.hasAnimatedSize,
+    );
   }
 
   void _writeDrawEllipse(
@@ -3327,14 +3494,11 @@ class LottieGenerator {
     int groupIndex,
     int shapeIndex,
     LottieEllipse ellipse,
-    LottieFill? fill,
-    LottieStroke? stroke,
+    List<LottieShape> paints,
     _CustomizationPlan customizations,
     double groupOpacity, {
     required _LottieRenderMode renderMode,
   }) {
-    if (fill == null && stroke == null) return;
-
     final suffix = '${groupIndex}_$shapeIndex';
     final name = '_ellipseRect${layerIndex}_${groupIndex}_$shapeIndex';
     final rectName = ellipse.hasAnimatedSize ? 'oval$suffix' : name;
@@ -3350,37 +3514,18 @@ class LottieGenerator {
       }
     }
     final draw = circle ? 'canvas.drawCircle($center, radius$suffix' : 'canvas.drawOval($rectName';
-    final fillPaintName = 'fillPaint$suffix';
-    final strokePaintName = 'strokePaint$suffix';
-    if (fill != null) {
-      final opacity = _fmt(fill.opacity / 100 * groupOpacity);
-      final setup = _fillSetup(fill, customizations, 'layerOpacity * $opacity');
-      b
-        ..writeln('    final $fillPaintName = ${renderMode.fillPaint}$setup;')
-        ..writeln('    $draw, $fillPaintName);');
-    }
-
-    if (stroke != null) {
-      final cap = _lineCap(stroke.lineCap);
-      final join = _lineJoin(stroke.lineJoin);
-      final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-      final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b.writeln(
-        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-      );
-      if (stroke.dashLengths.isEmpty) {
-        b.writeln('    $draw, $strokePaintName);');
-      } else {
-        final bounds = circle ? 'Rect.fromCircle(center: $center, radius: radius$suffix)' : rectName;
-        _writeStrokeDraw(
-          b,
-          stroke,
-          '(Path()..addOval($bounds))',
-          strokePaintName,
-          staticGeometry: !ellipse.hasAnimatedSize,
-        );
-      }
-    }
+    final bounds = circle ? 'Rect.fromCircle(center: $center, radius: radius$suffix)' : rectName;
+    _writePaints(
+      b,
+      paints,
+      customizations,
+      groupOpacity,
+      renderMode: renderMode,
+      path: '(Path()..addOval($bounds))',
+      draw: draw,
+      suffix: suffix,
+      staticGeometry: !ellipse.hasAnimatedSize,
+    );
   }
 
   void _writeDrawPath(
@@ -3389,58 +3534,118 @@ class LottieGenerator {
     int groupIndex,
     int shapeIndex,
     LottiePath path,
-    LottieFill? fill,
-    LottieStroke? stroke,
+    List<LottieShape> paints,
     _CustomizationPlan customizations,
     double groupOpacity, {
     required _LottieRenderMode renderMode,
   }) {
-    if (fill == null && stroke == null) return;
-
     final suffix = '${groupIndex}_$shapeIndex';
-    final pathName = _pathReference('__path${layerIndex}_${groupIndex}_$shapeIndex', path);
-    final fillPaintName = 'fillPaint$suffix';
-    final strokePaintName = 'strokePaint$suffix';
-    final evenOddPathName = 'path$suffix';
-
-    if (fill != null) {
-      final opacity = _fmt(fill.opacity / 100 * groupOpacity);
-      final setup = _fillSetup(fill, customizations, 'layerOpacity * $opacity');
-      b.writeln('    final $fillPaintName = ${renderMode.fillPaint}$setup;');
-      if (fill.fillRule == 2) {
-        b
-          ..writeln('    $fillPaintName.style = PaintingStyle.fill;')
-          ..writeln('    final $evenOddPathName = Path.from($pathName);')
-          ..writeln('    $evenOddPathName.fillType = PathFillType.evenOdd;')
-          ..writeln('    canvas.drawPath($evenOddPathName, $fillPaintName);');
-      } else {
-        b.writeln('    canvas.drawPath($pathName, $fillPaintName);');
-      }
+    var pathName = _pathReference('__path${layerIndex}_${groupIndex}_$shapeIndex', path);
+    if (path.hasAnimatedGeometry && paints.length > 1) {
+      b.writeln('    final sharedPath$suffix = $pathName;');
+      pathName = 'sharedPath$suffix';
     }
+    _writePaints(
+      b,
+      paints,
+      customizations,
+      groupOpacity,
+      renderMode: renderMode,
+      path: pathName,
+      suffix: suffix,
+      staticGeometry: !path.hasAnimatedGeometry,
+    );
+  }
 
-    if (stroke != null) {
-      final cap = _lineCap(stroke.lineCap);
-      final join = _lineJoin(stroke.lineJoin);
-      final opacity = _fmt(stroke.opacity / 100 * groupOpacity);
-      final colorRef = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
-      b.writeln(
-        '    final $strokePaintName = ${renderMode.strokePaint}..color = $colorRef..strokeWidth = ${_fmt(stroke.width)}..strokeCap = $cap..strokeJoin = $join;',
-      );
-      _writeStrokeDraw(b, stroke, pathName, strokePaintName, staticGeometry: !path.hasAnimatedGeometry);
+  void _writePaints(
+    StringBuffer b,
+    List<LottieShape> paints,
+    _CustomizationPlan customizations,
+    double groupOpacity, {
+    required _LottieRenderMode renderMode,
+    required String path,
+    required String suffix,
+    required bool staticGeometry,
+    String? draw,
+    bool scaleStrokes = false,
+    String prefix = '',
+  }) {
+    var strokeIndex = 0;
+    for (final paint in paints) {
+      if (paint is LottieFill) {
+        final name = prefix.isEmpty ? 'fillPaint$suffix' : '${prefix}FillPaint$suffix';
+        final opacity = _fmt(paint.opacity / 100 * groupOpacity);
+        final setup = _fillSetup(paint, customizations, 'layerOpacity * $opacity');
+        b.writeln('    final $name = ${renderMode.fillPaint}$setup;');
+        b.writeln('    ${draw ?? 'canvas.drawPath($path'}, $name);');
+      } else if (paint is LottieStroke) {
+        final name = prefix.isEmpty ? 'strokePaint$suffix' : '${prefix}StrokePaint$suffix';
+        _writeStroke(
+          b,
+          paint,
+          customizations,
+          groupOpacity,
+          renderMode: renderMode,
+          scaleStroke: scaleStrokes,
+          paint: strokeIndex == 0 ? name : '${name}_$strokeIndex',
+          path: path,
+          draw: draw,
+          staticGeometry: staticGeometry,
+        );
+        strokeIndex++;
+      }
     }
   }
 
-  void _writeStrokeDraw(
+  void _writeStroke(
+    StringBuffer b,
+    LottieStroke stroke,
+    _CustomizationPlan customizations,
+    double groupOpacity, {
+    required _LottieRenderMode renderMode,
+    required String path,
+    required String paint,
+    required bool staticGeometry,
+    String? draw,
+    bool scaleStroke = false,
+  }) {
+    var opacity = _fmt(stroke.opacity / 100 * groupOpacity);
+    var width = _fmt(stroke.width);
+    // Resolve opacity first so fully transparent strokes skip all remaining work.
+    if (stroke.animatedOpacity case final animation?) {
+      final name = _strokeScalars.putIfAbsent(animation, () => '_strokeScalar${_strokeScalars.length}');
+      b.writeln('    final ${paint}Opacity = $name(frame);');
+      b.writeln('    if (${paint}Opacity > 0) {');
+      opacity = '${paint}Opacity * ${_fmt(groupOpacity / 100)}';
+    }
+    if (stroke.animatedWidth case final animation?) {
+      final name = _strokeScalars.putIfAbsent(animation, () => '_strokeScalar${_strokeScalars.length}');
+      width = '${paint}Width';
+      b.writeln('    final $width = $name(frame);');
+      b.writeln('    if ($width > 0) {');
+    }
+    if (scaleStroke) width = '$width * _strokeUnits';
+    final color = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
+    b.writeln(
+      '    final $paint = ${renderMode.strokePaint}..color = $color..strokeWidth = $width'
+      '..strokeCap = ${_lineCap(stroke.lineCap)}..strokeJoin = ${_lineJoin(stroke.lineJoin)};',
+    );
+    if (stroke.dashLengths.isEmpty) {
+      b.writeln('    ${draw ?? 'canvas.drawPath($path'}, $paint);');
+    } else {
+      _writeDashedStroke(b, stroke, path, paint, staticGeometry: staticGeometry);
+    }
+    if (stroke.animatedWidth != null) b.writeln('    }');
+    if (stroke.animatedOpacity != null) b.writeln('    }');
+  }
+
+  void _writeDashedStroke(
     StringBuffer b,
     LottieStroke stroke,
     String path,
     String paint, {
     required bool staticGeometry,
   }) {
-    if (stroke.dashLengths.isEmpty) {
-      b.writeln('    canvas.drawPath($path, $paint);');
-      return;
-    }
     final key = (stroke: stroke, path: path, staticGeometry: staticGeometry);
     final name = _dashedPaths.putIfAbsent(key, () => '_dash${_dashedPaths.length}');
     final reference = staticGeometry
@@ -3824,7 +4029,8 @@ class LottieGenerator {
 
   bool _isZeroOpacityPaint(LottieShape shape) {
     return switch (shape) {
-      LottieFill(:final opacity) || LottieStroke(:final opacity) => opacity <= 0,
+      LottieFill(:final opacity) => opacity <= 0,
+      LottieStroke() => !shape.canDraw,
       _ => false,
     };
   }

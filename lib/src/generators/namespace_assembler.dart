@@ -80,9 +80,11 @@ class NamespaceAssembler {
     if (assets.any((asset) => asset.requiresImageFilter)) {
       b.writeln("import 'dart:ui' show ImageFilter;");
     }
-    if (assets.any((asset) => asset.requiresGradient)) {
-      b.writeln("import 'dart:ui' as ui show Gradient;");
-    }
+    final uiTypes = [
+      if (assets.any((asset) => asset.requiresGradient)) 'Gradient',
+      if (assets.any((asset) => asset.requiresLottieBackdrop)) ...['Image', 'PictureRecorder'],
+    ];
+    if (uiTypes.isNotEmpty) b.writeln("import 'dart:ui' as ui show ${uiTypes.join(', ')};");
     if (assets.any((asset) => asset.requiresPathMetrics)) {
       b.writeln("import 'dart:ui' show PathMetric;");
     }
@@ -108,6 +110,7 @@ class NamespaceAssembler {
     }
     if (types.contains(DotdartAssetType.lottie)) {
       b.write(SharedEmitter.lottieAnimationStateMixin());
+      if (assets.any((asset) => asset.requiresLottieBackdrop)) b.write(SharedEmitter.lottieBackdrop());
     }
     if (types.contains(DotdartAssetType.raster)) {
       b.write(SharedEmitter.thumbhashCode());

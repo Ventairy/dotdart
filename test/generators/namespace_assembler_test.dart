@@ -6,6 +6,34 @@ import 'package:dotdart/src/generators/naming.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final enabled in [false, true]) {
+    test('when fixed background caching is $enabled, it should emit only the required image helpers', () {
+      final source = NamespaceAssembler(
+        namespaceName: 'Lotties',
+        folderSegment: 'lotties',
+        assets: [
+          GeneratedAssetSpec(
+            sourcePath: 'assets/lotties/test.json',
+            accessorName: 'badge',
+            widgetClassName: '_Badge',
+            params: [const AccessorParam(name: 'key', type: 'Key?')],
+            widgetSource: 'class _Badge {}',
+            assetType: DotdartAssetType.lottie,
+            requiresGradient: true,
+            requiresLottieBackdrop: enabled,
+          ),
+        ],
+      ).assemble();
+      expect(
+        (
+          source.contains("import 'dart:ui' as ui show Gradient, Image, PictureRecorder;"),
+          source.contains('class _DotdartLottieBackdrop'),
+        ),
+        (enabled, enabled),
+      );
+    });
+  }
+
   for (final requiresEmbeddedImages in [false, true]) {
     test('when embedded SVG images are $requiresEmbeddedImages, it should import decoding only when needed', () {
       final source = NamespaceAssembler(

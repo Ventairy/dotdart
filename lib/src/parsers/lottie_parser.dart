@@ -771,16 +771,15 @@ class LottieParser {
         .toList();
     if (shapes.isEmpty) return 0;
     final fill = group.items.whereType<LottieFill>().lastOrNull;
-    final stroke = group.items.whereType<LottieStroke>().lastOrNull;
+    final strokeCount = group.items.whereType<LottieStroke>().where((stroke) => stroke.canDraw).length;
     final hasFill = fill != null && fill.opacity > 0;
-    final hasStroke = stroke != null && stroke.opacity > 0;
     if (group.items.any((item) => item is LottieTrimPath)) {
-      return (hasFill ? 1 : 0) + (hasStroke ? 1 : 0);
+      return (hasFill ? 1 : 0) + strokeCount;
     }
     final result = hasFill ? 1 : 0;
-    if (!hasStroke) return result;
+    if (strokeCount == 0) return result;
     final compoundStroke = !hasFill && shapes.length > 1 && shapes.every((shape) => shape is LottiePath);
-    return result + (compoundStroke ? 1 : shapes.length);
+    return result + strokeCount * (compoundStroke ? 1 : shapes.length);
   }
 
   static bool _requiresAnimatedNestedFlattening(LottieGroup group) {
@@ -805,7 +804,8 @@ class LottieParser {
 
   static bool _isVisiblePaint(LottieShape shape) {
     return switch (shape) {
-      LottieFill(:final opacity) || LottieStroke(:final opacity) => opacity > 0,
+      LottieFill(:final opacity) => opacity > 0,
+      LottieStroke() => shape.canDraw,
       _ => false,
     };
   }
@@ -842,7 +842,7 @@ class LottieParser {
       if (item is LottieGroup) {
         _validateAnimatedNestedStrokeScale(item, path: path);
       }
-      if (item is! LottieStroke || item.opacity <= 0) continue;
+      if (item is! LottieStroke || !item.canDraw) continue;
       for (var precedingIndex = 0; precedingIndex < itemIndex; precedingIndex++) {
         final preceding = group.items[precedingIndex];
         if (preceding is! LottieGroup || !_containsAnimatedGroupTransform(preceding)) continue;
@@ -859,7 +859,7 @@ class LottieParser {
     for (var itemIndex = 0; itemIndex < group.items.length; itemIndex++) {
       final item = group.items[itemIndex];
       if (item is LottieGroup && _requiresHierarchyForNestedStrokeScale(item)) return true;
-      if (item is! LottieStroke || item.opacity <= 0) continue;
+      if (item is! LottieStroke || !item.canDraw) continue;
       for (var precedingIndex = 0; precedingIndex < itemIndex; precedingIndex++) {
         final preceding = group.items[precedingIndex];
         if (preceding is LottieGroup && _containsNonIdentityGroupScale(preceding)) return true;
@@ -1023,7 +1023,7 @@ class LottieParser {
       vertices: vertices,
       inTangents: incoming,
       outTangents: outgoing,
-      closed: closed as bool? ?? true,
+      closed: closed as bool? ?? false,
       direction: direction,
     );
   }
@@ -1103,9 +1103,22 @@ class LottieParser {
     );
   }
 
+  static LottieAnimatedScalar _strokeScalar(Object? raw, {required String path, required double fallback}) {
+    if (raw is! Map<String, dynamic> || raw['a'] != 1) {
+      return LottieAnimatedScalar(
+        animated: false,
+        staticValue: _staticPropertyValue(raw, path: path, fallback: fallback),
+      );
+    }
+    final value = _parseAnimatedScalar(raw);
+    if (value.keyframes.isEmpty) throw DotdartInvalidLottieException('Expected stroke keyframes at $path.k.');
+    return value;
+  }
+
   static LottieStroke _parseStroke(Map<String, dynamic> raw, {required String path}) {
     final c = raw['c'] as Map<String, dynamic>? ?? {};
-    final w = raw['w'] as Map<String, dynamic>? ?? {};
+    final width = _strokeScalar(raw['w'], path: '$path.w', fallback: 0);
+    final opacity = _strokeScalar(raw['o'], path: '$path.o', fallback: 100);
     final lc = (raw['lc'] as num?)?.toInt() ?? 1;
     final lj = (raw['lj'] as num?)?.toInt() ?? 1;
 
@@ -1153,8 +1166,10 @@ class LottieParser {
       colorG: color[1],
       colorB: color[2],
       colorA: color[3],
-      opacity: _staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
-      width: _staticValue(w, 0),
+      opacity: opacity.keyframes.firstOrNull?.start ?? opacity.staticValue,
+      width: width.keyframes.firstOrNull?.start ?? width.staticValue,
+      animatedWidth: _hasChangingScalar(width) ? width : null,
+      animatedOpacity: _hasChangingScalar(opacity) ? opacity : null,
       lineCap: lc,
       lineJoin: lj,
       dashLengths: List.unmodifiable(lengths),

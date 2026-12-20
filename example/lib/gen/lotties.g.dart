@@ -9,7 +9,8 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui show Gradient;
+import 'dart:ui' show ImageFilter;
+import 'dart:ui' as ui show Gradient, Image, PictureRecorder;
 import 'dart:ui' show PathMetric;
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/widgets.dart';
@@ -231,6 +232,89 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   }
 }
 
+class _DotdartLottieBackdrop {
+  _DotdartLottieBackdrop(this._key, {required this._defer})
+    : _source = Rect.fromLTWH(0, 0, _key.$2, _key.$3);
+
+  // Bound the total live pixel count per library, including size and color variants.
+  static const _maxPixels = 1024 * 1024;
+  static final _live = <(Object, double, double), _DotdartLottieBackdrop>{};
+  static int _pixels = 0;
+  static final _paint = Paint()..filterQuality = FilterQuality.low;
+
+  final (Object, double, double) _key;
+  final Rect _source;
+  int _owners = 1;
+  bool _defer;
+  ui.Image? _image;
+
+  static _DotdartLottieBackdrop? resolve({
+    required _DotdartLottieBackdrop? previous,
+    required Object artwork,
+    required double width,
+    required double height,
+    required bool enabled,
+  }) {
+    if (!enabled || width < 1 || height < 1 || width > 1024 || height > 1024) {
+      previous?.release();
+      return null;
+    }
+    final key = (artwork, width, height);
+    if (previous?._key == key) return previous;
+    previous?.release();
+    final shared = _live[key];
+    if (shared != null) {
+      shared._owners++;
+      return shared;
+    }
+    final area = width.ceil() * height.ceil();
+    if (area > _maxPixels ~/ 4 ||
+        _pixels + area > _maxPixels ||
+        _live.length >= 16) {
+      return null;
+    }
+    _pixels += area;
+    // During animated resizing or recoloring, wait for a second paint at the
+    // new settings before spending GPU memory on it.
+    return _live[key] = _DotdartLottieBackdrop(key, defer: previous != null);
+  }
+
+  void release() {
+    if (--_owners != 0) return;
+    _live.remove(_key);
+    _pixels -= _key.$2.ceil() * _key.$3.ceil();
+    _image?.dispose();
+  }
+
+  bool drawIfReady(Canvas canvas, Rect bounds) {
+    final image = _image;
+    if (image == null) return false;
+    canvas.drawImageRect(image, _source, bounds, _paint);
+    return true;
+  }
+
+  // Round the storage dimensions only. Rounding the transform would resample
+  // edges even at the intended display size.
+  void prepare(Canvas canvas, Rect bounds, void Function(Canvas) render) {
+    if (_defer) {
+      _defer = false;
+      render(canvas);
+      return;
+    }
+    final recorder = ui.PictureRecorder();
+    final target = Canvas(recorder)
+      ..scale(_source.width / bounds.width, _source.height / bounds.height);
+    render(target);
+    final picture = recorder.endRecording();
+    try {
+      _image = picture.toImageSync(_key.$2.ceil(), _key.$3.ceil());
+    } finally {
+      picture.dispose();
+    }
+    drawIfReady(canvas, bounds);
+  }
+}
+
 /// Namespace for dotdart-generated widgets from `lotties/`.
 ///
 /// Call a method named after each asset to render it:
@@ -267,6 +351,12 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 /// ```
 /// ```dart
 /// $Lotties.rotatingCutout(<params>);
+/// ```
+/// ```dart
+/// $Lotties.strokeBadge(<params>);
+/// ```
+/// ```dart
+/// $Lotties.strokeMotion(<params>);
 /// ```
 /// ```dart
 /// $Lotties.trimPath(<params>);
@@ -572,6 +662,60 @@ abstract final class $Lotties {
     overrides: overrides,
   );
 
+  /// Builds the `StrokeBadge` widget from `strokeBadge.json`.
+  static Widget strokeBadge({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    Animation<double>? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    StrokeBadgeOverrides overrides = const StrokeBadgeOverrides(),
+  }) => _StrokeBadge(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
+  /// Builds the `StrokeMotion` widget from `strokeMotion.json`.
+  static Widget strokeMotion({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    Animation<double>? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    StrokeMotionOverrides overrides = const StrokeMotionOverrides(),
+  }) => _StrokeMotion(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
   /// Builds the `TrimPath` widget from `trimPath.json`.
   static Widget trimPath({
     Key? key,
@@ -631,6 +775,12 @@ abstract final class $Lotties {
     'path_morph.json' => pathMorph(key: key, width: width, height: height),
     'pulse.json' => pulse(key: key, width: width, height: height),
     'rotating_cutout.json' => rotatingCutout(
+      key: key,
+      width: width,
+      height: height,
+    ),
+    'stroke_badge.json' => strokeBadge(key: key, width: width, height: height),
+    'stroke_motion.json' => strokeMotion(
       key: key,
       width: width,
       height: height,
@@ -15469,6 +15619,792 @@ class _RotatingCutoutPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RotatingCutoutPainter oldDelegate) {
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `stroke_badge.json`.
+final class StrokeBadgeOverrides {
+  /// Creates Lottie value overrides.
+  const StrokeBadgeOverrides({this.badgeColor1, this.badgeColor2});
+
+  /// Replacement color for the `Badge` Lottie layer.
+  final Color? badgeColor1;
+
+  /// Replacement color for the `Badge` Lottie layer.
+  final Color? badgeColor2;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/stroke_badge.json`.
+///
+/// Renders a 1033ms animation
+/// (31 frames at 30.0Hz)
+/// on a 64×64 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _StrokeBadge extends StatefulWidget {
+  const _StrokeBadge({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const StrokeBadgeOverrides(),
+  });
+
+  static const double _lottieWidth = 64;
+  static const double _lottieHeight = 64;
+  static const int _totalFrames = 31;
+  static const Duration _nativeDuration = Duration(milliseconds: 1033);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final StrokeBadgeOverrides overrides;
+
+  @override
+  State<_StrokeBadge> createState() => _StrokeBadgeState();
+}
+
+class _StrokeBadgeState extends State<_StrokeBadge>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_StrokeBadge> {
+  _StrokeBadgePainter? _painter;
+  _DotdartLottieBackdrop? _backdrop;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _StrokeBadge._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _StrokeBadge._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _StrokeBadge._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    final density =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.of(context).devicePixelRatio;
+    _backdrop = _DotdartLottieBackdrop.resolve(
+      previous: _backdrop,
+      artwork: (
+        _StrokeBadge,
+        widget.overrides.badgeColor2,
+        widget.overrides.badgeColor1,
+      ),
+      width: width * density,
+      height: height * density,
+      enabled:
+          widget.clip && widget.progress is! AlwaysStoppedAnimation<double>,
+    );
+    final painter = _StrokeBadgePainter(
+      backdrop: _backdrop,
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _StrokeBadge._lottieWidth,
+      canvasScaleY: height / _StrokeBadge._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(painter: painter, size: Size(width, height)),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _backdrop?.release();
+    super.dispose();
+  }
+}
+
+class _StrokeBadgePainter extends CustomPainter {
+  _StrokeBadgePainter({
+    required this._backdrop,
+    required this._lastPaintedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    required this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  final _DotdartLottieBackdrop? _backdrop;
+  double _lastPaintedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double> _animationProgress;
+
+  final bool clip;
+
+  final StrokeBadgeOverrides overrides;
+
+  final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
+  double _keyframes0Trim0End(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 20) return 100;
+    if (frame < 20) {
+      final t = frame / 20;
+      final eased = t;
+      return 0 + 100 * eased;
+    }
+    return 100;
+  }
+
+  static final RRect _rrect0_1_0 = RRect.fromRectAndRadius(
+    Rect.fromCenter(center: const Offset(32, 32), width: 42, height: 42),
+    const Radius.circular(12),
+  );
+
+  static final Path __path0_0_0 = Path()
+    ..moveTo(19, 32)
+    ..cubicTo(19, 32, 28, 41, 28, 41)
+    ..cubicTo(28, 41, 45, 23, 45, 23);
+
+  static final Path _trimSourcePath0_0 = Path()
+    ..addPath(__path0_0_0, Offset.zero);
+
+  static final List<PathMetric> _trimMetrics0_0 = _trimSourcePath0_0
+      .computeMetrics()
+      .toList(growable: false);
+
+  static Path _trimPath(
+    Path source,
+    List<PathMetric> metrics,
+    double totalLength,
+    double start,
+    double end,
+    double offset, {
+    required bool sequential,
+  }) {
+    final lower = math.min(start, end).clamp(0, 100).toDouble() / 100;
+    final upper = math.max(start, end).clamp(0, 100).toDouble() / 100;
+    final visibleFraction = upper - lower;
+    if (visibleFraction <= 0) return Path();
+    if (visibleFraction >= 1) return source;
+    final normalizedStart = (lower + offset / 360) % 1;
+    final normalizedEnd = normalizedStart + visibleFraction;
+    if (metrics.length == 1 && normalizedEnd <= 1) {
+      final metric = metrics.first;
+      return metric.extractPath(
+        normalizedStart * metric.length,
+        normalizedEnd * metric.length,
+      )..fillType = source.fillType;
+    }
+    final result = Path()..fillType = source.fillType;
+    if (sequential) {
+      if (totalLength <= 0) return result;
+      _appendTrimRange(
+        result,
+        metrics,
+        normalizedStart * totalLength,
+        math.min(1, normalizedEnd) * totalLength,
+      );
+      if (normalizedEnd > 1) {
+        _appendTrimRange(result, metrics, 0, (normalizedEnd - 1) * totalLength);
+      }
+      return result;
+    }
+    for (final metric in metrics) {
+      result.addPath(
+        metric.extractPath(
+          normalizedStart * metric.length,
+          math.min(1, normalizedEnd) * metric.length,
+        ),
+        Offset.zero,
+      );
+      if (normalizedEnd > 1) {
+        result.addPath(
+          metric.extractPath(0, (normalizedEnd - 1) * metric.length),
+          Offset.zero,
+        );
+      }
+    }
+    return result;
+  }
+
+  static void _appendTrimRange(
+    Path destination,
+    List<PathMetric> metrics,
+    double start,
+    double end,
+  ) {
+    var metricStart = 0.0;
+    for (final metric in metrics) {
+      final metricEnd = metricStart + metric.length;
+      final overlapStart = math.max(start, metricStart);
+      final overlapEnd = math.min(end, metricEnd);
+      if (overlapStart < overlapEnd) {
+        destination.addPath(
+          metric.extractPath(
+            overlapStart - metricStart,
+            overlapEnd - metricStart,
+          ),
+          Offset.zero,
+        );
+      }
+      metricStart = metricEnd;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
+    final frame = math.min(30.999999, progress * _StrokeBadge._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawBadge0(canvas, frame, 1);
+
+    canvas.restore();
+    _lastPaintedProgress = progress;
+  }
+
+  void _drawBadge0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    final backdrop = _backdrop;
+    if (backdrop == null) {
+      _drawBackdrop(canvas);
+    } else {
+      const bounds = Rect.fromLTWH(0, 0, 64, 64);
+      if (!backdrop.drawIfReady(canvas, bounds)) {
+        backdrop.prepare(canvas, bounds, _drawBackdrop);
+      }
+    }
+    // Group:
+    final trimmedPath0_0 = frame >= 20
+        ? _trimSourcePath0_0
+        : _trimPath(
+            _trimSourcePath0_0,
+            _trimMetrics0_0,
+            0,
+            0,
+            _keyframes0Trim0End(frame),
+            0,
+            sequential: false,
+          );
+    final trimStrokePaint0_0Opacity = _strokeScalar0(frame);
+    if (trimStrokePaint0_0Opacity > 0) {
+      final trimStrokePaint0_0Width = _strokeScalar1(frame);
+      if (trimStrokePaint0_0Width > 0) {
+        final trimStrokePaint0_0 = _strokePaint
+          ..color = _dotdartApplyOpacity(
+            overrides.badgeColor1 ?? const Color(0xffffffff),
+            layerOpacity * trimStrokePaint0_0Opacity * 0.01,
+          )
+          ..strokeWidth = trimStrokePaint0_0Width
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);
+      }
+    }
+  }
+
+  void _drawBackdrop(Canvas canvas) {
+    const layerOpacity = 1.0;
+    // Group:
+    final strokePaint1_0 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.badgeColor2 ?? const Color(0xff0066cc),
+        layerOpacity * 0.2,
+      )
+      ..strokeWidth = 16
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawRRect(_rrect0_1_0, strokePaint1_0);
+    final strokePaint1_0_1 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.badgeColor2 ?? const Color(0xff0066cc),
+        layerOpacity * 0.6,
+      )
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawRRect(_rrect0_1_0, strokePaint1_0_1);
+    final strokePaint1_0_2 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.badgeColor1 ?? const Color(0xffffffff),
+        layerOpacity * 1,
+      )
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawRRect(_rrect0_1_0, strokePaint1_0_2);
+    final fillPaint1_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.badgeColor2 ?? const Color(0xff0066cc),
+        layerOpacity * 1,
+      );
+    canvas.drawRRect(_rrect0_1_0, fillPaint1_0);
+  }
+
+  double _strokeScalar0(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 12) return 100;
+    if (frame < 12) {
+      final t = frame / 12;
+      final eased = t;
+      return 0 + 100 * eased;
+    }
+    return 100;
+  }
+
+  double _strokeScalar1(double frame) {
+    if (frame <= 0) return 2;
+    if (frame >= 24) return 6;
+    if (frame < 24) {
+      final t = frame / 24;
+      final eased = t;
+      return 2 + 4 * eased;
+    }
+    return 6;
+  }
+
+  @override
+  bool shouldRepaint(covariant _StrokeBadgePainter oldDelegate) {
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate.clip != clip ||
+        oldDelegate._backdrop != _backdrop ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `stroke_motion.json`.
+final class StrokeMotionOverrides {
+  /// Creates Lottie value overrides.
+  const StrokeMotionOverrides({this.lineColor1, this.lineColor2});
+
+  /// Replacement color for the `Line` Lottie layer.
+  final Color? lineColor1;
+
+  /// Replacement color for the `Line` Lottie layer.
+  final Color? lineColor2;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/stroke_motion.json`.
+///
+/// Renders a 1033ms animation
+/// (31 frames at 30.0Hz)
+/// on a 60×20 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _StrokeMotion extends StatefulWidget {
+  const _StrokeMotion({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const StrokeMotionOverrides(),
+  });
+
+  static const double _lottieWidth = 60;
+  static const double _lottieHeight = 20;
+  static const int _totalFrames = 31;
+  static const Duration _nativeDuration = Duration(milliseconds: 1033);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final StrokeMotionOverrides overrides;
+
+  @override
+  State<_StrokeMotion> createState() => _StrokeMotionState();
+}
+
+class _StrokeMotionState extends State<_StrokeMotion>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_StrokeMotion> {
+  _StrokeMotionPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _StrokeMotion._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _StrokeMotion._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _StrokeMotion._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    final painter = _StrokeMotionPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _StrokeMotion._lottieWidth,
+      canvasScaleY: height / _StrokeMotion._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(painter: painter, size: Size(width, height)),
+      ),
+    );
+  }
+}
+
+class _StrokeMotionPainter extends CustomPainter {
+  _StrokeMotionPainter({
+    required this._lastPaintedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    required this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  double _lastPaintedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double> _animationProgress;
+
+  final bool clip;
+
+  final StrokeMotionOverrides overrides;
+
+  final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
+  double _keyframes0Trim0End(double frame) {
+    if (frame <= 0) return 50;
+    if (frame >= 30) return 100;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 50 + 50 * eased;
+    }
+    return 100;
+  }
+
+  static final Path __path0_0_0 = Path()
+    ..moveTo(4, 10)
+    ..cubicTo(4, 10, 56, 10, 56, 10);
+
+  static final Path _trimSourcePath0_0 = Path()
+    ..addPath(__path0_0_0, Offset.zero);
+
+  static final List<PathMetric> _trimMetrics0_0 = _trimSourcePath0_0
+      .computeMetrics()
+      .toList(growable: false);
+
+  static final _strokeUnits = ImageFilter.isShaderFilterSupported ? 1.0 : 32.0;
+  static final _strokeMatrix = Matrix4.diagonal3Values(
+    _strokeUnits,
+    _strokeUnits,
+    1,
+  ).storage;
+  static final _scaledSource0_0 = _trimSourcePath0_0.transform(_strokeMatrix);
+  static Path _trimPath(
+    Path source,
+    List<PathMetric> metrics,
+    double totalLength,
+    double start,
+    double end,
+    double offset, {
+    required bool sequential,
+  }) {
+    final lower = math.min(start, end).clamp(0, 100).toDouble() / 100;
+    final upper = math.max(start, end).clamp(0, 100).toDouble() / 100;
+    final visibleFraction = upper - lower;
+    if (visibleFraction <= 0) return Path();
+    if (visibleFraction >= 1) return source;
+    final normalizedStart = (lower + offset / 360) % 1;
+    final normalizedEnd = normalizedStart + visibleFraction;
+    if (metrics.length == 1 && normalizedEnd <= 1) {
+      final metric = metrics.first;
+      return metric.extractPath(
+        normalizedStart * metric.length,
+        normalizedEnd * metric.length,
+      )..fillType = source.fillType;
+    }
+    final result = Path()..fillType = source.fillType;
+    if (sequential) {
+      if (totalLength <= 0) return result;
+      _appendTrimRange(
+        result,
+        metrics,
+        normalizedStart * totalLength,
+        math.min(1, normalizedEnd) * totalLength,
+      );
+      if (normalizedEnd > 1) {
+        _appendTrimRange(result, metrics, 0, (normalizedEnd - 1) * totalLength);
+      }
+      return result;
+    }
+    for (final metric in metrics) {
+      result.addPath(
+        metric.extractPath(
+          normalizedStart * metric.length,
+          math.min(1, normalizedEnd) * metric.length,
+        ),
+        Offset.zero,
+      );
+      if (normalizedEnd > 1) {
+        result.addPath(
+          metric.extractPath(0, (normalizedEnd - 1) * metric.length),
+          Offset.zero,
+        );
+      }
+    }
+    return result;
+  }
+
+  static void _appendTrimRange(
+    Path destination,
+    List<PathMetric> metrics,
+    double start,
+    double end,
+  ) {
+    var metricStart = 0.0;
+    for (final metric in metrics) {
+      final metricEnd = metricStart + metric.length;
+      final overlapStart = math.max(start, metricStart);
+      final overlapEnd = math.min(end, metricEnd);
+      if (overlapStart < overlapEnd) {
+        destination.addPath(
+          metric.extractPath(
+            overlapStart - metricStart,
+            overlapEnd - metricStart,
+          ),
+          Offset.zero,
+        );
+      }
+      metricStart = metricEnd;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
+    final frame = math.min(30.999999, progress * _StrokeMotion._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawLine0(canvas, frame, 1);
+
+    canvas.restore();
+    _lastPaintedProgress = progress;
+  }
+
+  void _drawLine0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group:
+    canvas.save();
+    var trimmedPath0_0 = _trimPath(
+      _trimSourcePath0_0,
+      _trimMetrics0_0,
+      0,
+      0,
+      _keyframes0Trim0End(frame),
+      0,
+      sequential: false,
+    );
+    if (_strokeUnits != 1) {
+      canvas.scale(1 / _strokeUnits);
+      if (identical(trimmedPath0_0, _trimSourcePath0_0)) {
+        trimmedPath0_0 = _scaledSource0_0;
+      } else {
+        trimmedPath0_0 = trimmedPath0_0.transform(_strokeMatrix);
+      }
+    }
+    final trimStrokePaint0_0 = _strokePaint
+      ..color = _dotdartApplyOpacity(
+        overrides.lineColor2 ?? const Color(0xff0000ff),
+        layerOpacity * 1,
+      )
+      ..strokeWidth = 12 * _strokeUnits
+      ..strokeCap = StrokeCap.butt
+      ..strokeJoin = StrokeJoin.miter;
+    canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);
+    final trimStrokePaint0_0_1Opacity = _strokeScalar0(frame);
+    if (trimStrokePaint0_0_1Opacity > 0) {
+      final trimStrokePaint0_0_1Width = _strokeScalar1(frame);
+      if (trimStrokePaint0_0_1Width > 0) {
+        final trimStrokePaint0_0_1 = _strokePaint
+          ..color = _dotdartApplyOpacity(
+            overrides.lineColor1 ?? const Color(0xffff0000),
+            layerOpacity * trimStrokePaint0_0_1Opacity * 0.01,
+          )
+          ..strokeWidth = trimStrokePaint0_0_1Width * _strokeUnits
+          ..strokeCap = StrokeCap.butt
+          ..strokeJoin = StrokeJoin.miter;
+        canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0_1);
+      }
+    }
+    canvas.restore();
+  }
+
+  double _strokeScalar0(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 30) return 100;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 0 + 100 * eased;
+    }
+    return 100;
+  }
+
+  double _strokeScalar1(double frame) {
+    if (frame <= 0) return 0;
+    if (frame >= 30) return 8;
+    if (frame < 30) {
+      final t = frame / 30;
+      final eased = t;
+      return 0 + 8 * eased;
+    }
+    return 8;
+  }
+
+  @override
+  bool shouldRepaint(covariant _StrokeMotionPainter oldDelegate) {
     return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||

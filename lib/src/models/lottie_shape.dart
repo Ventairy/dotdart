@@ -180,6 +180,8 @@ class LottieStroke extends LottieShape {
     required this.colorA,
     required this.opacity,
     required this.width,
+    this.animatedWidth,
+    this.animatedOpacity,
     this.lineCap = 1,
     this.lineJoin = 1,
     this.dashLengths = const [],
@@ -205,7 +207,16 @@ class LottieStroke extends LottieShape {
   /// Color keyframes for an animated solid stroke.
   final LottieFillPalette? palette;
 
-  /// Stroke width.
+  /// Width keyframes when the width changes over time.
+  final LottieAnimatedScalar? animatedWidth;
+
+  /// Opacity keyframes in percent when the opacity changes over time.
+  final LottieAnimatedScalar? animatedOpacity;
+
+  /// Whether this stroke can contribute pixels at any point.
+  bool get canDraw => (opacity > 0 || animatedOpacity != null) && (width > 0 || animatedWidth != null);
+
+  /// Initial stroke width.
   final double width;
 
   /// Line cap: 1 = butt, 2 = round, 3 = square.

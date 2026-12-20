@@ -118,6 +118,7 @@ displaying many large icons with shadows.
 Supported:
 
 - shape layers with groups, paths, rectangles, ellipses, fills, and strokes
+- animated stroke width and opacity, including stacked solid strokes on a shared trim path
 - dashed strokes with positive, fixed dash and gap lengths and a fixed or
   animated offset
 - animated solid fill and stroke colors with shared easing across color channels.
@@ -157,6 +158,15 @@ Supported:
 Generated Lottie accessors clip painting to the source canvas by default,
 matching normal Lottie-player behavior. Pass `clip: false` to allow layers to
 paint beyond that boundary.
+
+For a single shape layer with animated stroke width or opacity, dotdart can
+reuse a fixed background at the widget’s display size. The strokes continue
+to use the original keyframes. Matching sizes and background colors share
+one image. The last widget to use it releases it when removed. Each generated
+library limits these images to 1,048,576 pixels in total and 262,144 pixels
+per image. Oversized and unclipped animations keep drawing the original vectors.
+When enlarging the artwork, set the widget’s width or height to the intended
+display size so the background stays sharp.
 
 Automatic playback uses `LottiePlayback.once` by default and keeps the final
 frame visible. Pass `playback: LottiePlayback.loop` to repeat continuously.

@@ -75,6 +75,19 @@ const _minimalLottie = '''
 ''';
 
 void main() {
+  test('when a path omits its closed flag, it should keep the stroke open', () {
+    final asset = File('example/assets/lotties/stroke_motion.json');
+    final layer = LottieParser.parse(asset.readAsStringSync()).animation.layers.single;
+    expect(layer.shapeGroups.single.items.whereType<LottiePath>().single.closed, isFalse);
+  });
+
+  test('when a stroke starts invisible, it should retain both strokes and their initial values', () {
+    final asset = File('example/assets/lotties/stroke_motion.json');
+    final layer = LottieParser.parse(asset.readAsStringSync()).animation.layers.single;
+    final strokes = layer.shapeGroups.single.items.whereType<LottieStroke>();
+    expect(strokes.map((stroke) => (stroke.width, stroke.opacity)), [(0, 0), (12, 100)]);
+  });
+
   test('when a stroke changes color, it should retain its colors and default missing paint opacity to 100', () {
     final asset = File('example/assets/lotties/color_stroke.json');
     final layers = LottieParser.parse(asset.readAsStringSync()).animation.layers;

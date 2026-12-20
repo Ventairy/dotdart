@@ -13,6 +13,90 @@ import 'package:dotdart/src/parsers/lottie_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('when strokes animate above a fixed paint stack, it should isolate only the fixed paints', () {
+    final asset = File('example/assets/lotties/stroke_badge.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final code = LottieGenerator(animation, asset.path).generateWidgetClass();
+    final backdrop = code.split('void _drawBackdrop(');
+    expect(
+      (
+        backdrop.length,
+        backdrop.first.contains('canvas.drawRRect('),
+        backdrop.first.contains('canvas.drawPath(trimmedPath'),
+      ),
+      (2, false, true),
+    );
+  });
+
+  for (final (property, animated) in [
+    ('"w": {"k": 4}', '"w": {"a":1,"k":[{"t":0,"s":[4]},{"t":20,"s":[6]}]}'),
+    ('"o": {"k": 60}', '"o": {"a":1,"k":[{"t":0,"s":[60]},{"t":20,"s":[0]}]}'),
+    ('"s": {"k": [42,42]}', '"s": {"a":1,"k":[{"t":0,"s":[42,42]},{"t":20,"s":[54,54]}]}'),
+  ]) {
+    test('when a background changes at $property, it should keep the changing group live', () {
+      final asset = File('example/assets/lotties/stroke_badge.json');
+      final json = asset.readAsStringSync().replaceFirst(property, animated);
+      final animation = LottieParser.parse(json).animation;
+      final code = LottieGenerator(animation, asset.path).generateWidgetClass();
+      expect(code, isNot(contains('_drawBackdrop(')));
+    });
+  }
+
+  test('when strokes share a trim, it should trim once and skip invisible draws', () {
+    final asset = File('example/assets/lotties/stroke_motion.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final code = LottieGenerator(animation, asset.path).generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('var trimmedPath0_0 = _trimPath('),
+        contains('if (trimStrokePaint0_0_1Opacity > 0)'),
+        contains('if (trimStrokePaint0_0_1Width > 0)'),
+        contains('canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);'),
+        contains('canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0_1);'),
+      ),
+    );
+  });
+
+  test('when small animated strokes share a trim, it should change units only after measuring the path', () {
+    final asset = File('example/assets/lotties/stroke_motion.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final code = LottieGenerator(animation, asset.path).generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('ImageFilter.isShaderFilterSupported ? 1.0 : 32.0'),
+        contains('canvas.scale(1 / _strokeUnits)'),
+        contains('..strokeWidth = trimStrokePaint0_0_1Width * _strokeUnits'),
+        contains('trimmedPath0_0 = trimmedPath0_0.transform(_strokeMatrix)'),
+        contains('_trimSourcePath0_0.computeMetrics()'),
+      ),
+    );
+  });
+
+  for (final (scenario, from, to) in [
+    ('large', '[56,10]', '[150,10]'),
+    ('dashed', '"w": {"k": 12}', '"w": {"k": 12}, "d": [{"n":"d","v":{"k":3}}]'),
+    ('filled', '"ty": "tm"', '"ty": "fl", "c":{"k":[1,0,0]}}, {"ty": "tm"'),
+  ]) {
+    test('when a trimmed stack is $scenario, it should keep the original stroke coordinates', () {
+      final source = File('example/assets/lotties/stroke_motion.json').readAsStringSync().replaceFirst(from, to);
+      final animation = LottieParser.parse(source).animation;
+      final generator = LottieGenerator(animation, 'stack.json');
+      expect((generator.requiresImageFilter, generator.generateWidgetClass().contains('_strokeUnits')), (false, false));
+    });
+  }
+
+  test('when stroke keyframes never change, it should emit only static paint values', () {
+    final source = File('example/assets/lotties/stroke_motion.json')
+        .readAsStringSync()
+        .replaceFirst('"s": [0]', '"s": [8]')
+        .replaceFirst('"s": [0]', '"s": [100]');
+    final animation = LottieParser.parse(source).animation;
+    final code = LottieGenerator(animation, 'constant.json').generateWidgetClass();
+    expect(code, allOf(contains('..strokeWidth = 8'), isNot(contains('_strokeScalar'))));
+  });
+
   test('when fill and stroke share color keyframes, it should interpolate once per frame', () {
     final source = File('example/assets/lotties/color_stroke.json').readAsStringSync();
     final json = jsonDecode(source) as Map<String, Object?>;
@@ -23,6 +107,15 @@ void main() {
     final animation = LottieParser.parse(jsonEncode(json)).animation;
     final code = LottieGenerator(animation, 'shared.json').generateWidgetClass();
     expect((RegExp(r'Color\.lerp\(').allMatches(code).length, code.contains('_palette0Frame == frame')), (1, true));
+  });
+
+  test('when a full trim holds, it should draw the original path without trimming again', () {
+    final source = File('example/assets/lotties/stroke_motion.json')
+        .readAsStringSync()
+        .replaceAll('"op": 31', '"op": 45');
+    final animation = LottieParser.parse(source).animation;
+    final code = LottieGenerator(animation, 'complete.json').generateWidgetClass();
+    expect(code, contains('frame >= 30 ? _trimSourcePath0_0 : _trimPath('));
   });
 
   test('when a partial trim holds before the layer ends, it should reuse the final path', () {
