@@ -78,16 +78,24 @@ class LottieRect extends LottieShape {
     required this.width,
     required this.height,
     required this.cornerRadius,
+    this.animatedPositionX,
+    this.animatedPositionY,
     this.animatedWidth,
     this.animatedHeight,
     this.direction = 1,
   });
 
-  /// Center X.
+  /// Initial center X.
   final double positionX;
 
-  /// Center Y.
+  /// Initial center Y.
   final double positionY;
+
+  /// Center X keyframes when the rectangle moves horizontally.
+  final LottieAnimatedScalar? animatedPositionX;
+
+  /// Center Y keyframes when the rectangle moves vertically.
+  final LottieAnimatedScalar? animatedPositionY;
 
   /// Total width.
   final double width;
@@ -98,6 +106,9 @@ class LottieRect extends LottieShape {
   final LottieAnimatedScalar? animatedWidth;
   final LottieAnimatedScalar? animatedHeight;
   bool get hasAnimatedSize => animatedWidth != null || animatedHeight != null;
+
+  /// Whether the bounds can change independently of the layer or group.
+  bool get hasAnimatedGeometry => hasAnimatedSize || animatedPositionX != null || animatedPositionY != null;
 
   /// Corner radius.
   final double cornerRadius;
@@ -180,6 +191,8 @@ class LottieStroke extends LottieShape {
     required this.colorA,
     required this.opacity,
     required this.width,
+    this.animatedWidth,
+    this.animatedOpacity,
     this.lineCap = 1,
     this.lineJoin = 1,
     this.dashLengths = const [],
@@ -205,7 +218,16 @@ class LottieStroke extends LottieShape {
   /// Color keyframes for an animated solid stroke.
   final LottieFillPalette? palette;
 
-  /// Stroke width.
+  /// Width keyframes when the width changes over time.
+  final LottieAnimatedScalar? animatedWidth;
+
+  /// Opacity keyframes in percent when the opacity changes over time.
+  final LottieAnimatedScalar? animatedOpacity;
+
+  /// Whether this stroke can contribute pixels at any point.
+  bool get canDraw => (opacity > 0 || animatedOpacity != null) && (width > 0 || animatedWidth != null);
+
+  /// Initial stroke width.
   final double width;
 
   /// Line cap: 1 = butt, 2 = round, 3 = square.

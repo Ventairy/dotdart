@@ -271,7 +271,7 @@ class LottieParser {
                 _requiresHierarchyForNestedStrokeScale(parsedTree))) {
           throw DotdartUnsupportedFeatureException('$path requires each repeated rectangle to own its fill.');
         }
-        _validateAnimatedSizes(parsedTree, flattenedGroups, path: '$path.shapes');
+        _validateAnimatedPrimitives(parsedTree, flattenedGroups, path: '$path.shapes');
         shapeTree = parsedTree;
         shapeGroups.addAll(flattenedGroups);
       }
@@ -665,20 +665,22 @@ class LottieParser {
     _validateAnimatedNestedStrokeScale(root, path: path);
   }
 
-  static void _validateAnimatedSizes(LottieGroup root, List<LottieGroup> groups, {required String path}) {
+  static void _validateAnimatedPrimitives(LottieGroup root, List<LottieGroup> groups, {required String path}) {
     late final needsHierarchy =
         !_hasExactFlattenedPaintOwnership(root, groups) || _requiresHierarchyForNestedStrokeScale(root);
     for (final group in groups) {
       final ellipse = group.items.whereType<LottieEllipse>().any((shape) => shape.hasAnimatedSize);
-      if (!ellipse && !group.items.whereType<LottieRect>().any((rect) => rect.hasAnimatedSize)) continue;
+      final rectangles = group.items.whereType<LottieRect>();
+      if (!ellipse && !rectangles.any((rect) => rect.hasAnimatedGeometry)) continue;
       final geometry = group.items.where((item) => item is LottiePath || item is LottieEllipse || item is LottieRect);
       final rectangular = geometry.every((item) => item is LottieRect && item.direction == 1);
       if ((geometry.length == 1 || rectangular) && group.items.whereType<LottieTrimPath>().isEmpty && !needsHierarchy) {
         continue;
       }
       final kind = ellipse ? 'ellipse' : 'rectangle';
+      final property = ellipse || rectangles.any((rect) => rect.hasAnimatedSize) ? 'size' : 'position';
       throw DotdartUnsupportedFeatureException(
-        '$path uses animated $kind size with unsupported compound geometry, nested paints, or a trim path. '
+        '$path uses animated $kind $property with unsupported compound geometry, nested paints, or a trim path. '
         'Place the $kind and its paint in a separate shape layer.',
       );
     }
@@ -771,16 +773,15 @@ class LottieParser {
         .toList();
     if (shapes.isEmpty) return 0;
     final fill = group.items.whereType<LottieFill>().lastOrNull;
-    final stroke = group.items.whereType<LottieStroke>().lastOrNull;
+    final strokeCount = group.items.whereType<LottieStroke>().where((stroke) => stroke.canDraw).length;
     final hasFill = fill != null && fill.opacity > 0;
-    final hasStroke = stroke != null && stroke.opacity > 0;
     if (group.items.any((item) => item is LottieTrimPath)) {
-      return (hasFill ? 1 : 0) + (hasStroke ? 1 : 0);
+      return (hasFill ? 1 : 0) + strokeCount;
     }
     final result = hasFill ? 1 : 0;
-    if (!hasStroke) return result;
+    if (strokeCount == 0) return result;
     final compoundStroke = !hasFill && shapes.length > 1 && shapes.every((shape) => shape is LottiePath);
-    return result + (compoundStroke ? 1 : shapes.length);
+    return result + strokeCount * (compoundStroke ? 1 : shapes.length);
   }
 
   static bool _requiresAnimatedNestedFlattening(LottieGroup group) {
@@ -805,7 +806,8 @@ class LottieParser {
 
   static bool _isVisiblePaint(LottieShape shape) {
     return switch (shape) {
-      LottieFill(:final opacity) || LottieStroke(:final opacity) => opacity > 0,
+      LottieFill(:final opacity) => opacity > 0,
+      LottieStroke() => shape.canDraw,
       _ => false,
     };
   }
@@ -842,7 +844,7 @@ class LottieParser {
       if (item is LottieGroup) {
         _validateAnimatedNestedStrokeScale(item, path: path);
       }
-      if (item is! LottieStroke || item.opacity <= 0) continue;
+      if (item is! LottieStroke || !item.canDraw) continue;
       for (var precedingIndex = 0; precedingIndex < itemIndex; precedingIndex++) {
         final preceding = group.items[precedingIndex];
         if (preceding is! LottieGroup || !_containsAnimatedGroupTransform(preceding)) continue;
@@ -859,7 +861,7 @@ class LottieParser {
     for (var itemIndex = 0; itemIndex < group.items.length; itemIndex++) {
       final item = group.items[itemIndex];
       if (item is LottieGroup && _requiresHierarchyForNestedStrokeScale(item)) return true;
-      if (item is! LottieStroke || item.opacity <= 0) continue;
+      if (item is! LottieStroke || !item.canDraw) continue;
       for (var precedingIndex = 0; precedingIndex < itemIndex; precedingIndex++) {
         final preceding = group.items[precedingIndex];
         if (preceding is LottieGroup && _containsNonIdentityGroupScale(preceding)) return true;
@@ -890,7 +892,7 @@ class LottieParser {
       case 'sh':
         return _parsePath(raw, path: path);
       case 'rc':
-        return _parseRect(raw);
+        return _parseRect(raw, path: path);
       case 'el':
         return _parseEllipse(raw);
       case 'fl':
@@ -1023,7 +1025,7 @@ class LottieParser {
       vertices: vertices,
       inTangents: incoming,
       outTangents: outgoing,
-      closed: closed as bool? ?? true,
+      closed: closed as bool? ?? false,
       direction: direction,
     );
   }
@@ -1050,22 +1052,33 @@ class LottieParser {
     throw DotdartInvalidLottieException('Expected a finite number at $path.');
   }
 
-  static LottieRect _parseRect(Map<String, dynamic> raw) {
-    final p = raw['p'] as Map<String, dynamic>? ?? {};
+  static LottieRect _parseRect(Map<String, dynamic> raw, {required String path}) {
+    final p = _optionalMap(raw['p'], path: '$path.p');
     final s = raw['s'] as Map<String, dynamic>? ?? {};
-    final r = raw['r'] as Map<String, dynamic>? ?? {};
     final d = (raw['d'] as num?)?.toInt() ?? 1;
+
+    final animatedOrSplit = p['a'] == 1 || p['s'] == true || p['s'] == 1;
+    final x = animatedOrSplit ? _parsePositionAxis(p, 0, path: '$path.p') : null;
+    final y = animatedOrSplit ? _parsePositionAxis(p, 1, path: '$path.p') : null;
+    double initialPosition(LottieAnimatedScalar? axis, int index) {
+      if (axis == null) return _staticValue(p, index);
+      if (!axis.animated) return axis.staticValue;
+      if (axis.keyframes.isEmpty) throw DotdartInvalidLottieException('Expected position keyframes at $path.p.');
+      return axis.keyframes.first.start;
+    }
 
     final width = s['a'] == 1 ? _parseAnimatedScalarFromArray(s, 0) : null;
     final height = s['a'] == 1 ? _parseAnimatedScalarFromArray(s, 1) : null;
     return LottieRect(
-      positionX: _staticValue(p, 0),
-      positionY: _staticValue(p, 1),
+      positionX: initialPosition(x, 0),
+      positionY: initialPosition(y, 1),
+      animatedPositionX: _hasChangingScalar(x) ? x : null,
+      animatedPositionY: _hasChangingScalar(y) ? y : null,
       width: width?.keyframes.first.start ?? _staticValue(s, 0),
       height: height?.keyframes.first.start ?? _staticValue(s, 1),
       animatedWidth: _hasChangingScalar(width) ? width : null,
       animatedHeight: _hasChangingScalar(height) ? height : null,
-      cornerRadius: _staticValue(r, 0),
+      cornerRadius: _staticPropertyValue(raw['r'], path: '$path.r', fallback: 0),
       direction: d,
     );
   }
@@ -1103,9 +1116,22 @@ class LottieParser {
     );
   }
 
+  static LottieAnimatedScalar _strokeScalar(Object? raw, {required String path, required double fallback}) {
+    if (raw is! Map<String, dynamic> || raw['a'] != 1) {
+      return LottieAnimatedScalar(
+        animated: false,
+        staticValue: _staticPropertyValue(raw, path: path, fallback: fallback),
+      );
+    }
+    final value = _parseAnimatedScalar(raw);
+    if (value.keyframes.isEmpty) throw DotdartInvalidLottieException('Expected stroke keyframes at $path.k.');
+    return value;
+  }
+
   static LottieStroke _parseStroke(Map<String, dynamic> raw, {required String path}) {
     final c = raw['c'] as Map<String, dynamic>? ?? {};
-    final w = raw['w'] as Map<String, dynamic>? ?? {};
+    final width = _strokeScalar(raw['w'], path: '$path.w', fallback: 0);
+    final opacity = _strokeScalar(raw['o'], path: '$path.o', fallback: 100);
     final lc = (raw['lc'] as num?)?.toInt() ?? 1;
     final lj = (raw['lj'] as num?)?.toInt() ?? 1;
 
@@ -1153,8 +1179,10 @@ class LottieParser {
       colorG: color[1],
       colorB: color[2],
       colorA: color[3],
-      opacity: _staticPropertyValue(raw['o'], path: '$path.o', fallback: 100),
-      width: _staticValue(w, 0),
+      opacity: opacity.keyframes.firstOrNull?.start ?? opacity.staticValue,
+      width: width.keyframes.firstOrNull?.start ?? width.staticValue,
+      animatedWidth: _hasChangingScalar(width) ? width : null,
+      animatedOpacity: _hasChangingScalar(opacity) ? opacity : null,
       lineCap: lc,
       lineJoin: lj,
       dashLengths: List.unmodifiable(lengths),

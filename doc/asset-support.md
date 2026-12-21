@@ -118,6 +118,7 @@ displaying many large icons with shadows.
 Supported:
 
 - shape layers with groups, paths, rectangles, ellipses, fills, and strokes
+- animated stroke width and opacity, including stacked solid strokes on a shared trim path
 - dashed strokes with positive, fixed dash and gap lengths and a fixed or
   animated offset
 - animated solid fill and stroke colors with shared easing across color channels.
@@ -130,8 +131,9 @@ Supported:
 - a final fill shared by fixed paths and one rotating child group of fixed paths, including even-odd cutouts
 - nested shape groups with inherited fills and strokes and animated position, scale, and rotation
 - animated width and height for individually painted ellipses with fixed centers
-- animated rectangle width and height for individually painted rectangles or groups of clockwise rectangles sharing a fill, with
-  fixed position and corner radius, including rounded rectangles
+- animated position, width, and height for individually painted rectangles or
+  clockwise rectangles sharing a fill. Rounded rectangles keep a fixed corner
+  radius. A rectangle can move and resize at the same time.
 - adjacent alpha and inverted-alpha mattes, where one layer's opacity reveals
   or hides the next layer
 - one repeater after a rectangle and its fill, including gradient fills. Use
@@ -139,7 +141,7 @@ Supported:
   composite mode 1. The containing group can animate its transform.
   Other shape-group repeaters stop generation. Remove the repeater or export
   its copies as separate shapes if the animation needs an unsupported setup.
-- curved position paths on layers and shape groups, with easing applied to distance along the curve
+- curved position paths on layers, shape groups, and rectangles, with easing applied to distance along the curve
 - parented layer transforms, including null controller layers
 - static text layers, including point text and paragraph boxes
 - static, non-inverted, fully opaque additive masks with zero expansion
@@ -157,6 +159,15 @@ Supported:
 Generated Lottie accessors clip painting to the source canvas by default,
 matching normal Lottie-player behavior. Pass `clip: false` to allow layers to
 paint beyond that boundary.
+
+For a single shape layer with animated stroke width or opacity, dotdart can
+reuse a fixed background at the widget’s display size. The strokes continue
+to use the original keyframes. Matching sizes and background colors share
+one image. The last widget to use it releases it when removed. Each generated
+library limits these images to 1,048,576 pixels in total and 262,144 pixels
+per image. Oversized and unclipped animations keep drawing the original vectors.
+When enlarging the artwork, set the widget’s width or height to the intended
+display size so the background stays sharp.
 
 Automatic playback uses `LottiePlayback.once` by default and keeps the final
 frame visible. Pass `playback: LottiePlayback.loop` to repeat continuously.
@@ -201,8 +212,9 @@ Not supported:
 - animated group anchor or opacity; move animated anchors
   to layers, or flatten or precompose groups that animate opacity
 - animated ellipse sizes combined with trim paths, shared compound shapes, or nested paints that require separate drawing operations
-- animated rectangle sizes combined with trim paths, mixed compound shapes, or layers
-  that require nested paint compositing
+- moving or resizing rectangles combined with trim paths, mixed compound shapes,
+  or layers that require nested paint compositing. Give each moving rectangle
+  its own shape layer and paint.
 - trim paths spanning nested groups
 - paint stacks that cross an animated nested-group transform when flattening would
   duplicate or discard a fill or stroke (except the shared rotating-path fill above), and parent strokes across animated,

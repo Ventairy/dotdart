@@ -13,6 +13,7 @@ class GeneratedAssetSpec {
     required this.assetType,
     this.cacheKey,
     this.cacheAspectRatio,
+    this.requiresLottieBackdrop = false,
     this.requiresPathMetrics = false,
     this.requiresTypedData = false,
     this.requiresImageFilter = false,
@@ -44,13 +45,16 @@ class GeneratedAssetSpec {
   /// Intrinsic aspect ratio used to size generated image cache entries.
   final double? cacheAspectRatio;
 
+  /// Whether this animation can share a fixed background between frames.
+  final bool requiresLottieBackdrop;
+
   /// Whether this asset requires Flutter's `PathMetric` type.
   final bool requiresPathMetrics;
 
   /// Whether generated fields require Dart typed data.
   final bool requiresTypedData;
 
-  /// Whether generated shadows need the Flutter image-filter type.
+  /// Whether the generated code uses the Flutter image-filter type.
   final bool requiresImageFilter;
 
   /// Whether fills need a native gradient shader.

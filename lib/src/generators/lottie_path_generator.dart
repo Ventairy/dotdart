@@ -9,12 +9,16 @@ class LottiePathGenerator {
   const LottiePathGenerator();
 
   /// Writes a path evaluator named [name] that accepts composition-local frames.
+  ///
+  /// Set [straightStroke] only for strokes with zero handles in every pose.
+  /// Keep the original verbs for fills so their edge coverage stays unchanged.
   void write(
     StringBuffer output, {
     required String name,
     required LottiePath path,
     required String Function(LottieScalarKeyframe) easing,
     bool trackRevision = false,
+    bool straightStroke = false,
   }) {
     output.writeln('  final Path ${name}Value = Path();');
     output.writeln('  double ${name}Frame = double.nan;');
@@ -56,6 +60,12 @@ class LottiePathGenerator {
       final end = constant ? start : _coordinates(current.end);
       output.writeln('        ..moveTo(${_coordinate(start[0], end[0])}, ${_coordinate(start[1], end[1])})');
       for (var offset = 2; offset < start.length; offset += 6) {
+        if (straightStroke) {
+          final x = _coordinate(start[offset + 4], end[offset + 4]);
+          final y = _coordinate(start[offset + 5], end[offset + 5]);
+          output.writeln('        ..lineTo($x, $y)');
+          continue;
+        }
         output.writeln(
           '        ..cubicTo(${[
             for (var axis = offset; axis < offset + 6; axis++) _coordinate(start[axis], end[axis]),

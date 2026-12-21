@@ -197,13 +197,17 @@ or disabled-animation setting is active. `respectDisableAnimations: false`
 opts out of both preferences.
 
 Lottie animations can change solid fill and stroke colors over time, including
-on strokes with trim paths. Fills and strokes default to full opacity when the
-export omits opacity. Linear and centered radial gradient fills support fixed
-endpoints and stop positions.
+on strokes with trim paths. Strokes can also animate width and opacity.
+Multiple strokes can share the same trimmed path. For animations with a
+fixed background behind moving strokes, dotdart can draw the background
+once and reuse it. Fills and strokes default to full opacity when the export
+omits opacity. Linear and centered radial gradient fills support fixed endpoints
+and stop positions.
 
-Layers and shape groups follow curved position paths between keyframes.
-Shape groups can animate position, scale, and rotation. Rectangles can animate width and height while keeping their corners rounded,
-including multiple rectangles that share one fill. A rectangle repeater can
+Layers, shape groups, and rectangles can follow curved paths between keyframes.
+Shape groups can animate position, scale, and rotation. Rectangles can move
+and resize at the same time while keeping their corner radius, including
+multiple rectangles that share one fill. A rectangle repeater can
 space copies at a fixed interval and fade them from first to last.
 A rotating path group can share a fill with fixed paths, so a cutout can stay in place while its outline turns.
 

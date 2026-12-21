@@ -122,8 +122,20 @@ class _DotdartExamplePageState extends State<DotdartExamplePage> with WidgetsBin
             child: $Lotties.colorStroke(width: 120, playback: LottiePlayback.loop),
           ),
           _ExampleCard(
+            label: 'Animated stroke width and opacity',
+            child: $Lotties.strokeMotion(width: 120, playback: LottiePlayback.loop),
+          ),
+          _ExampleCard(
+            label: 'Animated stroke over a fixed badge',
+            child: $Lotties.strokeBadge(width: 64, playback: LottiePlayback.loop),
+          ),
+          _ExampleCard(
             label: 'Animated group transforms and rectangle size',
             child: $Lotties.groupMotion(width: 100, playback: LottiePlayback.loop),
+          ),
+          _ExampleCard(
+            label: 'Moving and resizing rectangles',
+            child: $Lotties.rectangleMotion(width: 100, playback: LottiePlayback.loop),
           ),
           _ExampleCard(
             label: 'Animated circle and ellipse sizes',

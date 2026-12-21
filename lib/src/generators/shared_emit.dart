@@ -167,6 +167,90 @@ mixin _DotdartSvgSizing on StatelessWidget {
 ''';
   }
 
+  /// Shares one display-sized image among mounted animations with identical artwork.
+  static String lottieBackdrop() => r'''
+class _DotdartLottieBackdrop {
+  _DotdartLottieBackdrop(this._key, {required this._defer})
+      : _source = Rect.fromLTWH(0, 0, _key.$2, _key.$3);
+
+  // Bound the total live pixel count per library, including size and color variants.
+  static const _maxPixels = 1024 * 1024;
+  static final _live = <(Object, double, double), _DotdartLottieBackdrop>{};
+  static int _pixels = 0;
+  static final _paint = Paint()..filterQuality = FilterQuality.low;
+
+  final (Object, double, double) _key;
+  final Rect _source;
+  int _owners = 1;
+  bool _defer;
+  ui.Image? _image;
+
+  static _DotdartLottieBackdrop? resolve({
+    required _DotdartLottieBackdrop? previous,
+    required Object artwork,
+    required double width,
+    required double height,
+    required bool enabled,
+  }) {
+    if (!enabled || width < 1 || height < 1 || width > 1024 || height > 1024) {
+      previous?.release();
+      return null;
+    }
+    final key = (artwork, width, height);
+    if (previous?._key == key) return previous;
+    previous?.release();
+    final shared = _live[key];
+    if (shared != null) {
+      shared._owners++;
+      return shared;
+    }
+    final area = width.ceil() * height.ceil();
+    if (area > _maxPixels ~/ 4 || _pixels + area > _maxPixels || _live.length >= 16) {
+      return null;
+    }
+    _pixels += area;
+    // During animated resizing or recoloring, wait for a second paint at the
+    // new settings before spending GPU memory on it.
+    return _live[key] = _DotdartLottieBackdrop(key, defer: previous != null);
+  }
+
+  void release() {
+    if (--_owners != 0) return;
+    _live.remove(_key);
+    _pixels -= _key.$2.ceil() * _key.$3.ceil();
+    _image?.dispose();
+  }
+
+  bool drawIfReady(Canvas canvas, Rect bounds) {
+    final image = _image;
+    if (image == null) return false;
+    canvas.drawImageRect(image, _source, bounds, _paint);
+    return true;
+  }
+
+  // Round the storage dimensions only. Rounding the transform would resample
+  // edges even at the intended display size.
+  void prepare(Canvas canvas, Rect bounds, void Function(Canvas) render) {
+    if (_defer) {
+      _defer = false;
+      render(canvas);
+      return;
+    }
+    final recorder = ui.PictureRecorder();
+    final target = Canvas(recorder)..scale(_source.width / bounds.width, _source.height / bounds.height);
+    render(target);
+    final picture = recorder.endRecording();
+    try {
+      _image = picture.toImageSync(_key.$2.ceil(), _key.$3.ceil());
+    } finally {
+      picture.dispose();
+    }
+    drawIfReady(canvas, bounds);
+  }
+}
+
+''';
+
   /// The shared animation-lifecycle mixin for Lottie `State` subclasses.
   ///
   /// Provides the controller, lifecycle observers, sizing, and build method.
@@ -232,9 +316,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
     _activePlayback = lottiePlayback;
     switch (lottiePlayback) {
       case LottiePlayback.once:
-        if (!controller.isCompleted) unawaited(controller.forward());
+        if (!controller.isCompleted) controller.forward();
       case LottiePlayback.loop:
-        unawaited(controller.repeat());
+        controller.repeat();
     }
   }
 

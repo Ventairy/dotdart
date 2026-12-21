@@ -59,9 +59,10 @@ void main() {
           allOf(
             contains('switch (lottiePlayback) {'),
             contains('case LottiePlayback.once:'),
-            contains('unawaited(controller.forward());'),
+            contains('if (!controller.isCompleted) controller.forward();'),
             contains('case LottiePlayback.loop:'),
-            contains('unawaited(controller.repeat());'),
+            contains('controller.repeat();'),
+            isNot(contains('unawaited(controller.')),
           ),
         );
       },
