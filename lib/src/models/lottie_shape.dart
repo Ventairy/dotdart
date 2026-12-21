@@ -78,16 +78,24 @@ class LottieRect extends LottieShape {
     required this.width,
     required this.height,
     required this.cornerRadius,
+    this.animatedPositionX,
+    this.animatedPositionY,
     this.animatedWidth,
     this.animatedHeight,
     this.direction = 1,
   });
 
-  /// Center X.
+  /// Initial center X.
   final double positionX;
 
-  /// Center Y.
+  /// Initial center Y.
   final double positionY;
+
+  /// Center X keyframes when the rectangle moves horizontally.
+  final LottieAnimatedScalar? animatedPositionX;
+
+  /// Center Y keyframes when the rectangle moves vertically.
+  final LottieAnimatedScalar? animatedPositionY;
 
   /// Total width.
   final double width;
@@ -98,6 +106,9 @@ class LottieRect extends LottieShape {
   final LottieAnimatedScalar? animatedWidth;
   final LottieAnimatedScalar? animatedHeight;
   bool get hasAnimatedSize => animatedWidth != null || animatedHeight != null;
+
+  /// Whether the bounds can change independently of the layer or group.
+  bool get hasAnimatedGeometry => hasAnimatedSize || animatedPositionX != null || animatedPositionY != null;
 
   /// Corner radius.
   final double cornerRadius;

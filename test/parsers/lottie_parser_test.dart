@@ -341,6 +341,86 @@ void main() {
       expect((result.animation.compositions.length, result.warnings.length), (2, 0));
     });
 
+    test('when rectangles move and resize, it should parse both properties without warnings', () {
+      final result = LottieParser.parse(File('example/assets/lotties/rectangle_motion.json').readAsStringSync());
+      final rect = result.animation.layers.single.shapeGroups.first.items.whereType<LottieRect>().single;
+      expect(
+        (result.warnings.length, rect.positionX, rect.positionY, rect.animatedHeight!.keyframes[1].start),
+        (0, 18, 20, 40),
+      );
+    });
+
+    test('when only one rectangle axis moves, it should keep the other coordinates constant', () {
+      final layer = LottieParser.parse(File('example/assets/lotties/rectangle_motion.json').readAsStringSync())
+          .animation
+          .layers
+          .single;
+      final rect = layer.shapeGroups.first.items.whereType<LottieRect>().single;
+      expect(
+        (
+          rect.animatedPositionX,
+          rect.animatedWidth,
+          rect.animatedPositionY!.keyframes[1].start,
+          rect.animatedPositionY!.keyframes[1].hold,
+        ),
+        (null, null, 32, true),
+      );
+    });
+
+    test('when a rectangle uses split position axes, it should retain an independent horizontal animation', () {
+      const source = '''
+      {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+        {"ty":"rc","s":{"k":[16,8]},"p":{"s":true,"y":{"k":13},
+         "x":{"a":1,"k":[{"t":0,"s":[7]},{"t":30,"s":[22]}]}}},
+        {"ty":"fl","c":{"k":[1,0,0]}}
+      ]}]}
+      ''';
+      final shapes = LottieParser.parse(source).animation.layers.single.shapeGroups.single.items;
+      final rect = shapes.whereType<LottieRect>().single;
+      expect(
+        (
+          rect.positionX,
+          rect.positionY,
+          rect.animatedPositionX!.keyframes.last.start,
+          rect.animatedPositionY,
+          rect.cornerRadius,
+        ),
+        (7, 13, 22, null, 0),
+      );
+    });
+
+    test('when rectangle position keyframes are empty, it should identify the invalid property', () {
+      const source = '''
+      {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+        {"ty":"rc","s":{"k":[16,8]},"p":{"a":1,"k":[]}},{"ty":"fl","c":{"k":[1,0,0]}}
+      ]}]}
+      ''';
+      expect(
+        () => LottieParser.parse(source),
+        throwsA(isA<DotdartInvalidLottieException>().having((e) => e.message, 'message', contains('shapes.it[0].p'))),
+      );
+    });
+
+    test('when a moving rectangle has a trim path, it should report the unsupported combination', () {
+      const source = '''
+      {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+        {"ty":"rc","s":{"k":[16,8]},"p":{"a":1,"k":[{"t":0,"s":[0,0]},{"t":30,"s":[9,0]}]}},
+        {"ty":"st","w":{"k":2},"c":{"k":[1,0,0]}},
+        {"ty":"tm","s":{"k":0},"e":{"k":50},"o":{"k":0},"m":1}
+      ]}]}
+      ''';
+      expect(
+        () => LottieParser.parse(source),
+        throwsA(
+          isA<DotdartUnsupportedFeatureException>().having(
+            (e) => e.message,
+            'message',
+            contains('animated rectangle position'),
+          ),
+        ),
+      );
+    });
+
     test('when group transforms and rectangle sizes animate, it should retain only the changing axes', () {
       final layer = LottieParser.parse(File('example/assets/lotties/group_motion.json').readAsStringSync())
           .animation

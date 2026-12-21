@@ -134,6 +134,10 @@ class _DotdartExamplePageState extends State<DotdartExamplePage> with WidgetsBin
             child: $Lotties.groupMotion(width: 100, playback: LottiePlayback.loop),
           ),
           _ExampleCard(
+            label: 'Moving and resizing rectangles',
+            child: $Lotties.rectangleMotion(width: 100, playback: LottiePlayback.loop),
+          ),
+          _ExampleCard(
             label: 'Animated circle and ellipse sizes',
             child: $Lotties.ellipseSize(width: 120, playback: LottiePlayback.loop),
           ),

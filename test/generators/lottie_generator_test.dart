@@ -13,6 +13,64 @@ import 'package:dotdart/src/parsers/lottie_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  final movingStroke = File('test/fixtures/generated_consumer/assets/lotties/moving_stroke.json').readAsStringSync();
+
+  test('when a small compound stroke morphs, it should scale both contours during assembly on Skia', () {
+    final generator = LottieGenerator(LottieParser.parse(movingStroke).animation, 'moving.json');
+    expect(
+      [generator.requiresImageFilter, generator.generateWidgetClass()],
+      [
+        true,
+        allOf([
+          contains('ImageFilter.isShaderFilterSupported ? 1.0 : 8.0'),
+          contains('..addPath(__path0_0_0Value, Offset.zero, matrix4: _compoundStrokeMatrix)'),
+          contains('..addPath(__path0_0_1, Offset.zero, matrix4: _compoundStrokeMatrix)'),
+          contains('canvas.scale(1 / _compoundStrokeUnits)'),
+          contains('..strokeWidth = 6 * _compoundStrokeUnits'),
+          isNot(contains('.transform(_compoundStrokeMatrix)')),
+        ]),
+      ],
+    );
+  });
+
+  for (final (scenario, from, to) in [
+    ('static', '[[10,40],[50,40]]', '[[10,20],[30,20]]'),
+    ('large at the end', '[50,40]', '[50,98]'),
+    ('spread across contours', '[50,60]', '[-70,60]'),
+    ('curved at the end', '[50,40]],"i":[[0,0],[0,0]]', '[50,40]],"i":[[0,0],[2,4]]'),
+    ('curved at the start', '"o":[[0,0],[0,0]]', '"o":[[4,2],[0,0]]'),
+    ('dashed', '"w":{"k":6}', '"w":{"k":6},"d":[{"n":"d","v":{"k":2}}]'),
+    ('filled', '{"ty":"st"', '{"ty":"fl","c":{"k":[1,0,0,1]}},{"ty":"st"'),
+  ]) {
+    test('when a compound stroke is $scenario, it should preserve the original path units', () {
+      final animation = LottieParser.parse(movingStroke.replaceFirst(from, to)).animation;
+      final generator = LottieGenerator(animation, 'moving.json');
+      expect(
+        [generator.requiresImageFilter, generator.generateWidgetClass()],
+        [false, allOf(isNot(contains('_compoundStrokeUnits')), isNot(contains('..lineTo(')))],
+      );
+    });
+  }
+
+  test('when a parent scales uniformly, it should reuse one axis and skip fully collapsed layers', () {
+    final code = LottieGenerator(LottieParser.parse(movingStroke).animation, 'moving.json').generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('if (scaleX == 0) return;'),
+        contains('canvas.scale(scaleX);'),
+        contains('canvas.scale(_keyframes1ScaleX(frame) / 100);'),
+        isNot(contains('ScaleY(double frame)')),
+      ),
+    );
+  });
+
+  test('when layer axes have different values, it should retain both evaluations', () {
+    final animation = LottieParser.parse(movingStroke.replaceFirst('[100,100]', '[100,70]')).animation;
+    final code = LottieGenerator(animation, 'moving.json').generateWidgetClass();
+    expect(code, allOf(contains('_keyframes1ScaleY(double frame)'), contains('canvas.scale(scaleX, scaleY);')));
+  });
+
   test('when strokes animate above a fixed paint stack, it should isolate only the fixed paints', () {
     final asset = File('example/assets/lotties/stroke_badge.json');
     final animation = LottieParser.parse(asset.readAsStringSync()).animation;
@@ -31,6 +89,7 @@ void main() {
   for (final (property, animated) in [
     ('"w": {"k": 4}', '"w": {"a":1,"k":[{"t":0,"s":[4]},{"t":20,"s":[6]}]}'),
     ('"o": {"k": 60}', '"o": {"a":1,"k":[{"t":0,"s":[60]},{"t":20,"s":[0]}]}'),
+    ('"p": {"k": [32,32]}', '"p": {"a":1,"k":[{"t":0,"s":[32,32]},{"t":20,"s":[42,32]}]}'),
     ('"s": {"k": [42,42]}', '"s": {"a":1,"k":[{"t":0,"s":[42,42]},{"t":20,"s":[54,54]}]}'),
   ]) {
     test('when a background changes at $property, it should keep the changing group live', () {
@@ -206,6 +265,95 @@ void main() {
         isNot(contains('saveLayer(')),
       ),
     );
+  });
+
+  test('when a rectangle grows from a fixed edge, it should evaluate only its size and draw directly', () {
+    final asset = File('example/assets/lotties/rectangle_motion.json');
+    final animation = LottieParser.parse(asset.readAsStringSync()).animation;
+    final code = LottieGenerator(animation, asset.path).generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('final height = _rrect0_0_0Height(frame);'),
+        contains('RRect.fromLTRBXY(10, 12, 26, 12 + height, 8, 8)'),
+        contains('canvas.drawRRect(rect0_0'),
+        isNot(contains('_rrect0_0_0Y(')),
+        isNot(contains('canvas.translate(')),
+        isNot(contains('Path()')),
+      ),
+    );
+  });
+
+  for (final (scenario, change) in [
+    ('different easing', '"o": {"x": 0.3, "y": 0},'),
+    ('an independent end value', '"e": [18,28], "o": {"x": 0.42, "y": 0},'),
+    ('a different hold', '"h": 1, "o": {"x": 0.42, "y": 0},'),
+    ('a curved position', '"to": [6,5], "ti": [6,-5], "o": {"x": 0.42, "y": 0},'),
+  ]) {
+    test('when a rectangle uses $scenario, it should calculate the center and height independently', () {
+      final asset = File('example/assets/lotties/rectangle_motion.json');
+      final source = asset.readAsStringSync().replaceFirst('"o": {"x": 0.42, "y": 0},', change);
+      final code = LottieGenerator(LottieParser.parse(source).animation, asset.path).generateWidgetClass();
+      expect(
+        code,
+        allOf(
+          contains('final centerY = _rrect0_0_0Y(frame);'),
+          contains('final halfHeight = _rrect0_0_0Height(frame) / 2;'),
+          contains('centerY - halfHeight'),
+          contains('centerY + halfHeight'),
+        ),
+      );
+    });
+  }
+
+  test('when a rectangle grows left from its right edge, it should evaluate only the width', () {
+    const source = '''
+    {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+      {"ty":"rc","p":{"a":1,"k":[{"t":0,"s":[36,16],"e":[24,16]},{"t":30,"s":[24,16]}]},
+       "s":{"a":1,"k":[{"t":0,"s":[8,12],"e":[32,12]},{"t":30,"s":[32,12]}]}},
+      {"ty":"fl","c":{"k":[1,0,0]}}
+    ]}]}
+    ''';
+    final code = LottieGenerator(LottieParser.parse(source).animation, 'grow.json').generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('RRect.fromLTRBXY(40 - width, 10, 40, 22, 0, 0)'),
+        isNot(contains('_rrect0_0_0X(')),
+      ),
+    );
+  });
+
+  test('when a rectangle moves under a shared fill, it should invalidate only the changing geometry', () {
+    const source = '''
+    {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+      {"ty":"rc","s":{"k":[8,12]},"p":{"a":1,"k":[{"t":0,"s":[36,16]},{"t":30,"s":[24,16]}]}},
+      {"ty":"rc","s":{"k":[16,12]},"p":{"k":[25,25]}},
+      {"ty":"fl","c":{"k":[1,0,0]},"r":2}
+    ]}]}
+    ''';
+    final code = LottieGenerator(LottieParser.parse(source).animation, 'pair.json').generateWidgetClass();
+    expect(
+      code,
+      allOf(
+        contains('_rrect0_0_0LastX == centerX'),
+        contains('_compoundFillPath0_0Revision0 == _rrect0_0_0Revision'),
+        contains('static final RRect _compoundFillPath0_0RRect1'),
+        contains('..addRRect(_rrect0_0_0Value)'),
+        contains('canvas.drawPath(_compoundFillPath0_0(frame)'),
+      ),
+    );
+  });
+
+  test('when a rectangle has identical position keyframes, it should emit one static rectangle', () {
+    const source = '''
+    {"w":64,"h":64,"fr":30,"ip":0,"op":31,"layers":[{"ty":4,"shapes":[
+      {"ty":"rc","s":{"k":[8,12]},"p":{"a":1,"k":[{"t":0,"s":[36,16]},{"t":30,"s":[36,16]}]}},
+      {"ty":"fl","c":{"k":[1,0,0]}}
+    ]}]}
+    ''';
+    final code = LottieGenerator(LottieParser.parse(source).animation, 'still.json').generateWidgetClass();
+    expect(code, allOf(contains('static final RRect _rrect0_0_0'), isNot(contains('_rrect0_0_0Last'))));
   });
 
   test('when siblings share animated scale and rotation, it should transform once and cache held rectangle sizes', () {

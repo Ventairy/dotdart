@@ -85,9 +85,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
     _activePlayback = lottiePlayback;
     switch (lottiePlayback) {
       case LottiePlayback.once:
-        if (!controller.isCompleted) unawaited(controller.forward());
+        if (!controller.isCompleted) controller.forward();
       case LottiePlayback.loop:
-        unawaited(controller.repeat());
+        controller.repeat();
     }
   }
 
@@ -348,6 +348,9 @@ class _DotdartLottieBackdrop {
 /// ```
 /// ```dart
 /// $Lotties.pulse(<params>);
+/// ```
+/// ```dart
+/// $Lotties.rectangleMotion(<params>);
 /// ```
 /// ```dart
 /// $Lotties.rotatingCutout(<params>);
@@ -635,6 +638,33 @@ abstract final class $Lotties {
     overrides: overrides,
   );
 
+  /// Builds the `RectangleMotion` widget from `rectangleMotion.json`.
+  static Widget rectangleMotion({
+    Key? key,
+    double? width,
+    double? height,
+    bool maintainAspectRatio = true,
+    bool clip = true,
+    Animation<double>? progress,
+    Duration delay = Duration.zero,
+    Duration? duration,
+    LottiePlayback playback = LottiePlayback.once,
+    bool respectDisableAnimations = true,
+    RectangleMotionOverrides overrides = const RectangleMotionOverrides(),
+  }) => _RectangleMotion(
+    key: key,
+    width: width,
+    height: height,
+    maintainAspectRatio: maintainAspectRatio,
+    clip: clip,
+    progress: progress,
+    delay: delay,
+    duration: duration,
+    playback: playback,
+    respectDisableAnimations: respectDisableAnimations,
+    overrides: overrides,
+  );
+
   /// Builds the `RotatingCutout` widget from `rotatingCutout.json`.
   static Widget rotatingCutout({
     Key? key,
@@ -774,6 +804,11 @@ abstract final class $Lotties {
     'group_motion.json' => groupMotion(key: key, width: width, height: height),
     'path_morph.json' => pathMorph(key: key, width: width, height: height),
     'pulse.json' => pulse(key: key, width: width, height: height),
+    'rectangle_motion.json' => rectangleMotion(
+      key: key,
+      width: width,
+      height: height,
+    ),
     'rotating_cutout.json' => rotatingCutout(
       key: key,
       width: width,
@@ -14714,15 +14749,16 @@ class _GroupMotionPainter extends CustomPainter {
   late RRect _rrect0_0_0Value;
   double _rrect0_0_0LastHeight = double.nan;
   RRect _rrect0_0_0(double frame) {
-    const halfWidth = 12 / 2;
     final halfHeight = _rrect0_0_0Height(frame) / 2;
-    if (_rrect0_0_0LastHeight == halfHeight) return _rrect0_0_0Value;
+    if (_rrect0_0_0LastHeight == halfHeight) {
+      return _rrect0_0_0Value;
+    }
     _rrect0_0_0LastHeight = halfHeight;
     _rrect0_0_0Revision++;
     return _rrect0_0_0Value = RRect.fromLTRBXY(
-      12 - halfWidth,
+      6,
       0 - halfHeight,
-      12 + halfWidth,
+      18,
       0 + halfHeight,
       3,
       3,
@@ -14744,15 +14780,16 @@ class _GroupMotionPainter extends CustomPainter {
   late RRect _rrect0_0_1Value;
   double _rrect0_0_1LastHeight = double.nan;
   RRect _rrect0_0_1(double frame) {
-    const halfWidth = 12 / 2;
     final halfHeight = _rrect0_0_1Height(frame) / 2;
-    if (_rrect0_0_1LastHeight == halfHeight) return _rrect0_0_1Value;
+    if (_rrect0_0_1LastHeight == halfHeight) {
+      return _rrect0_0_1Value;
+    }
     _rrect0_0_1LastHeight = halfHeight;
     _rrect0_0_1Revision++;
     return _rrect0_0_1Value = RRect.fromLTRBXY(
-      21 - halfWidth,
+      15,
       0 - halfHeight,
-      21 + halfWidth,
+      27,
       0 + halfHeight,
       3,
       3,
@@ -15308,22 +15345,6 @@ class _PulsePainter extends CustomPainter {
     return 75;
   }
 
-  double _keyframes0ScaleY(double frame) {
-    if (frame <= 0) return 75;
-    if (frame >= 30) return 75;
-    if (frame < 15) {
-      final t = frame / 15;
-      final eased = _transformCurve0(t);
-      return 75 + 35 * eased;
-    }
-    if (frame < 30) {
-      final t = (frame - 15) / 15;
-      final eased = _transformCurve0(t);
-      return 110 + -35 * eased;
-    }
-    return 75;
-  }
-
   static final RRect _rrect0_0_0 = RRect.fromRectAndRadius(
     Rect.fromCenter(center: const Offset(50, 50), width: 50, height: 50),
     const Radius.circular(8),
@@ -15357,10 +15378,10 @@ class _PulsePainter extends CustomPainter {
     final layerOpacity = inheritedOpacity * _keyframes0Opacity(frame) / 100;
     if (layerOpacity <= 0) return;
     final scaleX = _keyframes0ScaleX(frame) / 100;
-    final scaleY = _keyframes0ScaleY(frame) / 100;
+    if (scaleX == 0) return;
     canvas.save();
     canvas.translate(50, 50);
-    canvas.scale(scaleX, scaleY);
+    canvas.scale(scaleX);
     canvas.translate(-50, -50);
     // Group: shape
     final fillPaint0_0 = _fillPaint
@@ -15374,6 +15395,455 @@ class _PulsePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PulsePainter oldDelegate) {
+    return !identical(oldDelegate._animationProgress, _animationProgress) ||
+        oldDelegate._canvasScaleX != _canvasScaleX ||
+        oldDelegate._canvasScaleY != _canvasScaleY ||
+        oldDelegate._canvasRect != _canvasRect ||
+        oldDelegate.clip != clip ||
+        oldDelegate.overrides != overrides;
+  }
+}
+
+/// Text and color values that replace defaults in `rectangle_motion.json`.
+final class RectangleMotionOverrides {
+  /// Creates Lottie value overrides.
+  const RectangleMotionOverrides({this.motionColor1, this.motionColor2});
+
+  /// Replacement color for the `Motion` Lottie layer.
+  final Color? motionColor1;
+
+  /// Replacement color for the `Motion` Lottie layer.
+  final Color? motionColor2;
+}
+
+/// A dotdart-generated animated widget from `assets/lotties/rectangle_motion.json`.
+///
+/// Renders a 1033ms animation
+/// (31 frames at 30.0Hz)
+/// on a 64×64 canvas.
+/// No Lottie runtime dependency — the animation is drawn
+/// entirely via [CustomPainter].
+class _RectangleMotion extends StatefulWidget {
+  const _RectangleMotion({
+    super.key,
+    this.width,
+    this.height,
+    this.maintainAspectRatio = true,
+    this.clip = true,
+    this.progress,
+    this.delay = Duration.zero,
+    this.duration,
+    this.playback = LottiePlayback.once,
+    this.respectDisableAnimations = true,
+    this.overrides = const RectangleMotionOverrides(),
+  });
+
+  static const double _lottieWidth = 64;
+  static const double _lottieHeight = 64;
+  static const int _totalFrames = 31;
+  static const Duration _nativeDuration = Duration(milliseconds: 1033);
+
+  /// Width in logical pixels.
+  final double? width;
+
+  /// Height in logical pixels.
+  final double? height;
+
+  /// When true (default), keeps the native aspect ratio using the larger requested value as the reference. When false, both dimensions are applied as-is and the asset may distort.
+  final bool maintainAspectRatio;
+
+  /// Whether painting is clipped to the Lottie canvas bounds.
+  final bool clip;
+
+  /// Controls playback from 0 to 1. Omit for automatic playback.
+  final Animation<double>? progress;
+
+  /// Non-negative time to wait once before automatic playback starts.
+  final Duration delay;
+
+  /// Positive total playback time. When null, uses the duration from the Lottie file.
+  final Duration? duration;
+
+  /// Whether automatic playback runs once or loops continuously.
+  final LottiePlayback playback;
+
+  /// Whether reduced-motion settings pause playback.
+  final bool respectDisableAnimations;
+
+  /// Text and color values that replace defaults from the Lottie file.
+  final RectangleMotionOverrides overrides;
+
+  @override
+  State<_RectangleMotion> createState() => _RectangleMotionState();
+}
+
+class _RectangleMotionState extends State<_RectangleMotion>
+    with
+        SingleTickerProviderStateMixin,
+        WidgetsBindingObserver,
+        _DotdartLottieAnimationState<_RectangleMotion> {
+  _RectangleMotionPainter? _painter;
+
+  @override
+  double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
+
+  @override
+  double? get lottieWidgetWidth => widget.width;
+
+  @override
+  double? get lottieWidgetHeight => widget.height;
+
+  @override
+  bool get lottieMaintainAspectRatio => widget.maintainAspectRatio;
+
+  @override
+  Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  Duration get lottieDelay => widget.delay;
+
+  @override
+  Duration? get lottieDuration => widget.duration;
+
+  @override
+  LottiePlayback get lottiePlayback => widget.playback;
+
+  @override
+  bool get lottieRespectDisableAnimations => widget.respectDisableAnimations;
+
+  @override
+  Duration get lottieNativeDuration => _RectangleMotion._nativeDuration;
+
+  @override
+  double get lottieCanvasWidth => _RectangleMotion._lottieWidth;
+
+  @override
+  double get lottieCanvasHeight => _RectangleMotion._lottieHeight;
+
+  @override
+  Widget buildPainter({required double width, required double height}) {
+    final painter = _RectangleMotionPainter(
+      animationProgress: widget.progress ?? _controller!,
+      lastPaintedProgress: lastPaintedProgress,
+      canvasScaleX: width / _RectangleMotion._lottieWidth,
+      canvasScaleY: height / _RectangleMotion._lottieHeight,
+      canvasRect: Rect.fromLTWH(0, 0, width, height),
+      clip: widget.clip,
+      overrides: widget.overrides,
+    );
+    _painter = painter;
+    return SizedBox.fromSize(
+      size: Size(width, height),
+      child: RepaintBoundary(
+        child: CustomPaint(painter: painter, size: Size(width, height)),
+      ),
+    );
+  }
+}
+
+class _RectangleMotionPainter extends CustomPainter {
+  _RectangleMotionPainter({
+    required this._lastPaintedProgress,
+    required this._canvasScaleX,
+    required this._canvasScaleY,
+    required this._canvasRect,
+    required this.clip,
+    required this.overrides,
+    required this._animationProgress,
+  }) : super(repaint: _animationProgress);
+
+  double _lastPaintedProgress;
+  final double _canvasScaleX;
+  final double _canvasScaleY;
+  final Rect _canvasRect;
+  final Animation<double> _animationProgress;
+
+  final bool clip;
+
+  final RectangleMotionOverrides overrides;
+
+  final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+
+  double _rrect0_0_0Height(double frame) {
+    if (frame <= 0) return 16;
+    if (frame >= 30) return 16;
+    if (frame < 12) {
+      final t = frame / 12;
+      final eased = _transformCurve0(t);
+      return 16 + 24 * eased;
+    }
+    if (frame < 18) {
+      return 40;
+    }
+    if (frame < 30) {
+      final t = (frame - 18) / 12;
+      final eased = t;
+      return 40 + -24 * eased;
+    }
+    return 16;
+  }
+
+  late RRect _rrect0_0_0Value;
+  double _rrect0_0_0LastHeight = double.nan;
+  RRect _rrect0_0_0(double frame) {
+    final height = _rrect0_0_0Height(frame);
+    if (_rrect0_0_0LastHeight == height) {
+      return _rrect0_0_0Value;
+    }
+    _rrect0_0_0LastHeight = height;
+    return _rrect0_0_0Value = RRect.fromLTRBXY(10, 12, 26, 12 + height, 8, 8);
+  }
+
+  double _rrect0_1_0X(double frame) {
+    if (frame <= 0) return 44;
+    if (frame >= 30) return 44;
+    if (frame < 12) {
+      final t = frame / 12;
+      final eased = t;
+      const samples = <double>[
+        44,
+        44.9663,
+        45.8684,
+        46.6597,
+        47.3289,
+        47.8872,
+        48.3525,
+        48.7396,
+        49.0608,
+        49.3255,
+        49.54,
+        49.7097,
+        49.8384,
+        49.9287,
+        49.9822,
+        50,
+        49.9822,
+        49.9287,
+        49.8384,
+        49.7097,
+        49.54,
+        49.3255,
+        49.0608,
+        48.7396,
+        48.3525,
+        47.8872,
+        47.3289,
+        46.6597,
+        45.8684,
+        44.9663,
+        44,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 30;
+      final index = math.min(distance.floor(), 29);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    if (frame < 18) {
+      return 44;
+    }
+    if (frame < 30) {
+      final t = (frame - 18) / 12;
+      final eased = t;
+      const samples = <double>[
+        44,
+        44.9663,
+        45.8684,
+        46.6597,
+        47.3289,
+        47.8872,
+        48.3525,
+        48.7396,
+        49.0608,
+        49.3255,
+        49.54,
+        49.7097,
+        49.8384,
+        49.9287,
+        49.9822,
+        50,
+        49.9822,
+        49.9287,
+        49.8384,
+        49.7097,
+        49.54,
+        49.3255,
+        49.0608,
+        48.7396,
+        48.3525,
+        47.8872,
+        47.3289,
+        46.6597,
+        45.8684,
+        44.9663,
+        44,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 30;
+      final index = math.min(distance.floor(), 29);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    return 44;
+  }
+
+  double _rrect0_1_0Y(double frame) {
+    if (frame <= 0) return 44;
+    if (frame >= 30) return 44;
+    if (frame < 12) {
+      final t = frame / 12;
+      final eased = t;
+      const samples = <double>[
+        44,
+        43.8757,
+        43.5077,
+        42.938,
+        42.2276,
+        41.4267,
+        40.5681,
+        39.6713,
+        38.7489,
+        37.8085,
+        36.8555,
+        35.8934,
+        34.925,
+        33.9523,
+        32.9768,
+        32,
+        31.0232,
+        30.0477,
+        29.075,
+        28.1066,
+        27.1445,
+        26.1915,
+        25.2511,
+        24.3287,
+        23.4319,
+        22.5733,
+        21.7724,
+        21.062,
+        20.4923,
+        20.1243,
+        20,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 30;
+      final index = math.min(distance.floor(), 29);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    if (frame < 18) {
+      return 20;
+    }
+    if (frame < 30) {
+      final t = (frame - 18) / 12;
+      final eased = t;
+      const samples = <double>[
+        20,
+        20.1243,
+        20.4923,
+        21.062,
+        21.7724,
+        22.5733,
+        23.4319,
+        24.3287,
+        25.2511,
+        26.1915,
+        27.1445,
+        28.1066,
+        29.075,
+        30.0477,
+        31.0232,
+        32,
+        32.9768,
+        33.9523,
+        34.925,
+        35.8934,
+        36.8555,
+        37.8085,
+        38.7489,
+        39.6713,
+        40.5681,
+        41.4267,
+        42.2276,
+        42.938,
+        43.5077,
+        43.8757,
+        44,
+      ];
+      final distance = eased.clamp(0.0, 1.0) * 30;
+      final index = math.min(distance.floor(), 29);
+      return samples[index] +
+          (samples[index + 1] - samples[index]) * (distance - index);
+    }
+    return 44;
+  }
+
+  late RRect _rrect0_1_0Value;
+  double _rrect0_1_0LastX = double.nan;
+  double _rrect0_1_0LastY = double.nan;
+  RRect _rrect0_1_0(double frame) {
+    final centerX = _rrect0_1_0X(frame);
+    final centerY = _rrect0_1_0Y(frame);
+    if (_rrect0_1_0LastX == centerX && _rrect0_1_0LastY == centerY) {
+      return _rrect0_1_0Value;
+    }
+    _rrect0_1_0LastX = centerX;
+    _rrect0_1_0LastY = centerY;
+    return _rrect0_1_0Value = RRect.fromLTRBXY(
+      centerX - 8,
+      centerY - 8,
+      centerX + 8,
+      centerY + 8,
+      5,
+      5,
+    );
+  }
+
+  double _curve0T = double.nan;
+  double _curve0Value = 0;
+
+  double _transformCurve0(double t) {
+    if (t == _curve0T) return _curve0Value;
+    _curve0T = t;
+    return _curve0Value = const Cubic(0.42, 0, 0.58, 1).transform(t);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final progress = _animationProgress.value.clamp(0.0, 1.0);
+    final frame = math.min(30.999999, progress * _RectangleMotion._totalFrames);
+
+    canvas.save();
+    if (clip) canvas.clipRect(_canvasRect);
+    canvas.scale(_canvasScaleX, _canvasScaleY);
+
+    _drawMotion0(canvas, frame, 1);
+
+    canvas.restore();
+    _lastPaintedProgress = progress;
+  }
+
+  void _drawMotion0(Canvas canvas, double frame, double inheritedOpacity) {
+    final layerOpacity = inheritedOpacity * 1;
+    if (layerOpacity <= 0) return;
+    // Group: Glide
+    final rect1_0 = _rrect0_1_0(frame);
+    final fillPaint1_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.motionColor2 ?? const Color(0xff00bf8f),
+        layerOpacity * 1,
+      );
+    canvas.drawRRect(rect1_0, fillPaint1_0);
+    // Group: Stretch
+    final rect0_0 = _rrect0_0_0(frame);
+    final fillPaint0_0 = _fillPaint
+      ..color = _dotdartApplyOpacity(
+        overrides.motionColor1 ?? const Color(0xff3b57f2),
+        layerOpacity * 1,
+      );
+    canvas.drawRRect(rect0_0, fillPaint0_0);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RectangleMotionPainter oldDelegate) {
     return !identical(oldDelegate._animationProgress, _animationProgress) ||
         oldDelegate._canvasScaleX != _canvasScaleX ||
         oldDelegate._canvasScaleY != _canvasScaleY ||

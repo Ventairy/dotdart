@@ -1,5 +1,7 @@
 ## 0.20.0
 
+- Lottie rectangles can move and resize at the same time, including along
+  curved paths. Rounded corners keep their original radius.
 - Lottie strokes can animate width and opacity. Multiple strokes on the same
   shape now draw in stacking order, including strokes that share a trim path.
 - Animated strokes can reuse a fixed background at the displayed size.

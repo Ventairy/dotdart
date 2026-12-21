@@ -316,9 +316,9 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget> on State<T>, Single
     _activePlayback = lottiePlayback;
     switch (lottiePlayback) {
       case LottiePlayback.once:
-        if (!controller.isCompleted) unawaited(controller.forward());
+        if (!controller.isCompleted) controller.forward();
       case LottiePlayback.loop:
-        unawaited(controller.repeat());
+        controller.repeat();
     }
   }
 

@@ -7,6 +7,29 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('when a compound stroke reaches its last pose, it should preserve both contours and their width', (
+    tester,
+  ) async {
+    final bytes = await _MorphPixels.capture(
+      tester,
+      $Lotties.movingStroke(width: 100, progress: const AlwaysStoppedAnimation(1.0)),
+    );
+    const red = [255, 0, 0, 255];
+    const clear = [0, 0, 0, 0];
+    expect(
+      _MorphPixels.samples(bytes, [(20, 20), (40, 36), (40, 37), (40, 42), (40, 43), (40, 60), (84, 84)]),
+      [clear, clear, red, red, clear, red, [255, 255, 255, 255]],
+    );
+  });
+
+  testWidgets('when a parent collapses, it should hide its own and inherited geometry', (tester) async {
+    final bytes = await _MorphPixels.capture(
+      tester,
+      $Lotties.movingStroke(width: 100, progress: const AlwaysStoppedAnimation(0.0)),
+    );
+    expect(bytes, everyElement(0));
+  });
+
   testWidgets('when scrubbing or replacing an animation, it should only listen to the current source while mounted', (
     tester,
   ) async {

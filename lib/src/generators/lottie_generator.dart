@@ -30,6 +30,7 @@ class LottieGenerator {
   late final String _widgetSource = _generateWidgetClass();
   final _heldTrimEnds = <String, LottieScalarKeyframe>{};
   final _scaledTrims = <String>{};
+  final _scaledCompoundStrokes = <String>{};
   final _strokeScalars = <LottieAnimatedScalar, String>{};
   final _dashedPaths = <({LottieStroke stroke, String path, bool staticGeometry}), String>{};
 
@@ -176,7 +177,7 @@ class LottieGenerator {
   }
 
   bool _isFixedItem(LottieShape item) => switch (item) {
-    LottieRect() => !item.hasAnimatedSize,
+    LottieRect() => !item.hasAnimatedGeometry,
     LottieEllipse() => !item.hasAnimatedSize,
     LottiePath() => !item.hasAnimatedGeometry,
     LottieFill() => item.palette == null,
@@ -189,7 +190,7 @@ class LottieGenerator {
   /// Whether a small stroke stack needs the Impeller capability check.
   bool get requiresImageFilter {
     generateWidgetClass();
-    return _scaledTrims.isNotEmpty;
+    return _scaledTrims.isNotEmpty || _scaledCompoundStrokes.isNotEmpty;
   }
 
   /// Whether the generated painter uses Flutter path metrics.
@@ -505,7 +506,12 @@ class LottieGenerator {
           stroke.animatedWidth,
           if (stroke.dashLengths.isNotEmpty) stroke.dashOffset,
         ],
-        for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[rect.animatedWidth, rect.animatedHeight],
+        for (final rect in _layerShapes(layer).whereType<LottieRect>()) ...[
+          rect.animatedPositionX,
+          rect.animatedPositionY,
+          rect.animatedWidth,
+          rect.animatedHeight,
+        ],
         for (final ellipse in _layerShapes(layer).whereType<LottieEllipse>()) ...[
           ellipse.animatedWidth,
           ellipse.animatedHeight,
@@ -854,6 +860,14 @@ class LottieGenerator {
         }
       }
     }
+    if (_scaledCompoundStrokes.isNotEmpty) {
+      // Scale while appending contours to the cached path. Impeller keeps the original points.
+      b.writeln('  static final _compoundStrokeUnits = ImageFilter.isShaderFilterSupported ? 1.0 : 8.0;');
+      b.writeln(
+        '  static final _compoundStrokeMatrix = _compoundStrokeUnits == 1 ? null : '
+        'Matrix4.diagonal3Values(_compoundStrokeUnits, _compoundStrokeUnits, 1).storage;',
+      );
+    }
     _writeTextPainterData(b, customizations);
 
     // ── Keyframe evaluation helpers ──
@@ -967,7 +981,9 @@ class LottieGenerator {
       _writeScalarKeyframes(b, '${prefix}PositionX', layer.positionX, curves);
       _writeScalarKeyframes(b, '${prefix}PositionY', layer.positionY, curves);
       _writeScalarKeyframes(b, '${prefix}ScaleX', layer.scaleX, curves);
-      _writeScalarKeyframes(b, '${prefix}ScaleY', layer.scaleY, curves);
+      if (!_hasUniformLayerScale(layer)) {
+        _writeScalarKeyframes(b, '${prefix}ScaleY', layer.scaleY, curves);
+      }
       final shapeTree = _shapeTreeFor(layer);
       if (shapeTree != null) {
         final groupIds = _hierarchyGroupIds(shapeTree);
@@ -1013,6 +1029,9 @@ class LottieGenerator {
   bool _hasUniformAnimatedScale(LottieGroupTransform transform) =>
       _hasMatchingKeyframes(transform.animatedScaleX, transform.animatedScaleY);
 
+  bool _hasUniformLayerScale(LottieLayer layer) =>
+      _hasAnimatedValue(layer.scaleX) && _hasMatchingKeyframes(layer.scaleX, layer.scaleY);
+
   bool _hasMatchingKeyframes(LottieAnimatedScalar? horizontal, LottieAnimatedScalar? vertical) {
     final x = horizontal?.keyframes;
     final y = vertical?.keyframes;
@@ -1020,19 +1039,13 @@ class LottieGenerator {
     for (var i = 0; i < x.length; i++) {
       final a = x[i];
       final b = y[i];
-      if (a.start != b.start ||
-          a.end != b.end ||
-          a.time != b.time ||
-          a.hold != b.hold ||
-          a.inX != b.inX ||
-          a.inY != b.inY ||
-          a.outX != b.outX ||
-          a.outY != b.outY) {
-        return false;
-      }
+      if (a.start != b.start || a.end != b.end || !_sameTiming(a, b)) return false;
     }
     return true;
   }
+
+  bool _sameTiming(LottieScalarKeyframe a, LottieScalarKeyframe b) =>
+      a.time == b.time && a.hold == b.hold && a.inX == b.inX && a.inY == b.inY && a.outX == b.outX && a.outY == b.outY;
 
   void _writeScalarKeyframes(StringBuffer b, String name, LottieAnimatedScalar? anim, List<_CurveEntry> curves) {
     if (anim == null || !_hasAnimatedValue(anim)) return;
@@ -1136,7 +1149,7 @@ class LottieGenerator {
           final shape = shapes[shapeIndex];
           if (shape is LottieRect) {
             final name = '_rrect${layerIndex}_${groupIndex}_$shapeIndex';
-            if (shape.hasAnimatedSize) {
+            if (shape.hasAnimatedGeometry) {
               _writeAnimatedRect(b, name, shape, trackRevision: compoundFill);
             } else if (directPaint) {
               b.writeln('  static final RRect $name = ${_rrectExpression(shape)};');
@@ -1158,33 +1171,103 @@ class LottieGenerator {
     b.writeln();
   }
 
+  // A moving center and changing extent can describe a rectangle anchored
+  // to one edge. Only fold them if the edge is constant between poses too.
+  ({bool leading, double value})? _fixedRectEdge(LottieAnimatedScalar? position, LottieAnimatedScalar? size) {
+    if (position == null || size == null) return null;
+    final centers = position.keyframes;
+    final extents = size.keyframes;
+    if (centers.length != extents.length || centers.isEmpty) return null;
+    final start = centers.first.start - extents.first.start / 2;
+    final end = centers.first.start + extents.first.start / 2;
+    var leading = true;
+    var trailing = true;
+    for (var i = 0; i < centers.length; i++) {
+      final p = centers[i];
+      final s = extents[i];
+      if (!_sameTiming(p, s) || p.motionSamples.isNotEmpty || s.motionSamples.isNotEmpty) return null;
+      if (p.start - s.start / 2 != start) leading = false;
+      if (p.start + s.start / 2 != end) trailing = false;
+      if (!p.hold && i + 1 < centers.length && (p.end != null || s.end != null)) {
+        final center = p.end ?? centers[i + 1].start;
+        final half = (s.end ?? extents[i + 1].start) / 2;
+        if (center - half != start) leading = false;
+        if (center + half != end) trailing = false;
+      }
+      if (!leading && !trailing) return null;
+    }
+    return (leading: leading, value: leading ? start : end);
+  }
+
   void _writeAnimatedRect(StringBuffer b, String name, LottieRect rect, {required bool trackRevision}) {
-    _writeScalarKeyframes(b, '${name}Width', rect.animatedWidth, _curves);
-    _writeScalarKeyframes(b, '${name}Height', rect.animatedHeight, _curves);
-    final width = rect.animatedWidth == null ? _fmt(rect.width) : '${name}Width(frame)';
-    final height = rect.animatedHeight == null ? _fmt(rect.height) : '${name}Height(frame)';
-    final changing = [if (rect.animatedWidth != null) 'Width', if (rect.animatedHeight != null) 'Height'];
+    final changing = <String, String>{};
+    final evaluations = StringBuffer();
+    (String, String) bounds({
+      required String axis,
+      required String dimension,
+      required double center,
+      required double extent,
+      required LottieAnimatedScalar? position,
+      required LottieAnimatedScalar? size,
+    }) {
+      if (position == null && size == null) return (_fmt(center - extent / 2), _fmt(center + extent / 2));
+      _writeScalarKeyframes(b, '$name$dimension', size, _curves);
+      final fixed = _fixedRectEdge(position, size);
+      if (fixed != null) {
+        final edge = _fmt(fixed.value);
+        final length = dimension.toLowerCase();
+        changing[dimension] = length;
+        evaluations.writeln('    final $length = $name$dimension(frame);');
+        return fixed.leading ? (edge, '$edge + $length') : ('$edge - $length', edge);
+      }
+
+      var origin = _fmt(center);
+      if (position != null) {
+        _writeScalarKeyframes(b, '$name$axis', position, _curves);
+        origin = 'center$axis';
+        changing[axis] = origin;
+        evaluations.writeln('    final $origin = $name$axis(frame);');
+      }
+      var half = _fmt(extent / 2);
+      if (size != null) {
+        half = 'half$dimension';
+        changing[dimension] = half;
+        evaluations.writeln('    final $half = $name$dimension(frame) / 2;');
+      }
+      return ('$origin - $half', '$origin + $half');
+    }
+
+    final (left, right) = bounds(
+      axis: 'X',
+      dimension: 'Width',
+      center: rect.positionX,
+      extent: rect.width,
+      position: rect.animatedPositionX,
+      size: rect.animatedWidth,
+    );
+    final (top, bottom) = bounds(
+      axis: 'Y',
+      dimension: 'Height',
+      center: rect.positionY,
+      extent: rect.height,
+      position: rect.animatedPositionY,
+      size: rect.animatedHeight,
+    );
     if (trackRevision) b.writeln('  int ${name}Revision = 0;');
     b.writeln('  late RRect ${name}Value;');
-    for (final axis in changing) {
+    for (final axis in changing.keys) {
       b.writeln('  double ${name}Last$axis = double.nan;');
     }
     b.writeln('  RRect $name(double frame) {');
-    b.writeln('    ${rect.animatedWidth == null ? 'const' : 'final'} halfWidth = $width / 2;');
-    b.writeln('    ${rect.animatedHeight == null ? 'const' : 'final'} halfHeight = $height / 2;');
-    final matches = changing.map((axis) => '${name}Last$axis == half$axis').join(' && ');
-    b.writeln('    if ($matches) return ${name}Value;');
-    for (final axis in changing) {
-      b.writeln('    ${name}Last$axis = half$axis;');
+    b.write(evaluations);
+    final matches = changing.entries.map((e) => '${name}Last${e.key} == ${e.value}').join(' && ');
+    b.writeln('    if ($matches) { return ${name}Value; }');
+    for (final entry in changing.entries) {
+      b.writeln('    ${name}Last${entry.key} = ${entry.value};');
     }
     if (trackRevision) b.writeln('    ${name}Revision++;');
-    final x = _fmt(rect.positionX);
-    final y = _fmt(rect.positionY);
     final radius = _fmt(rect.cornerRadius);
-    b.writeln(
-      '    return ${name}Value = RRect.fromLTRBXY($x - halfWidth, $y - halfHeight, '
-      '$x + halfWidth, $y + halfHeight, $radius, $radius);',
-    );
+    b.writeln('    return ${name}Value = RRect.fromLTRBXY($left, $top, $right, $bottom, $radius, $radius);');
     b.writeln('  }');
   }
 
@@ -1230,19 +1313,23 @@ class LottieGenerator {
           if (_isDefinitelyEmptyGroup(group)) continue;
           final parts = _groupParts(group);
           final hasRenderablePaint = parts.fill != null || parts.stroke != null;
+          final compoundStroke = _canUseCompoundStroke(fill: parts.fill, stroke: parts.stroke, shapes: parts.shapes);
+          final smallStroke =
+              compoundStroke &&
+              parts.trim == null &&
+              _usesSmallCompoundStrokeSpace(parts.shapes.whereType<LottiePath>(), parts.paints);
+          if (smallStroke) _scaledCompoundStrokes.add('${layerIdx}_$groupIdx');
+          final compound = compoundStroke || _canUseCompoundFill(fill: parts.fill, shapes: parts.shapes);
           var shapeIndex = 0;
           for (final item in group.items) {
             if (item is LottiePath && hasRenderablePaint) {
-              _writeSinglePath(
+              _writePathDeclaration(
                 b,
-                layerIdx,
-                groupIdx,
-                shapeIndex,
+                '_path${layerIdx}_${groupIdx}_$shapeIndex',
                 item,
                 pathsByFingerprint,
-                trackRevision:
-                    _canUseCompoundFill(fill: parts.fill, shapes: parts.shapes) ||
-                    _canUseCompoundStroke(fill: parts.fill, stroke: parts.stroke, shapes: parts.shapes),
+                trackRevision: compound,
+                straightStroke: smallStroke,
               );
             }
             if (item is! LottieFill &&
@@ -1339,25 +1426,13 @@ class LottieGenerator {
     }
   }
 
-  void _writeSinglePath(
-    StringBuffer b,
-    int layerIdx,
-    int groupIdx,
-    int itemIdx,
-    LottiePath path,
-    Map<String, String> pathsByFingerprint, {
-    bool trackRevision = false,
-  }) {
-    final name = '_path${layerIdx}_${groupIdx}_$itemIdx';
-    _writePathDeclaration(b, name, path, pathsByFingerprint, trackRevision: trackRevision);
-  }
-
   void _writePathDeclaration(
     StringBuffer b,
     String name,
     LottiePath path,
     Map<String, String> pathsByFingerprint, {
     bool trackRevision = false,
+    bool straightStroke = false,
   }) {
     final declarationName = '_$name';
     if (path.hasAnimatedGeometry) {
@@ -1366,6 +1441,7 @@ class LottieGenerator {
         name: declarationName,
         path: path,
         trackRevision: trackRevision,
+        straightStroke: straightStroke,
         easing: _pathEasingExpression,
       );
       return;
@@ -1559,13 +1635,13 @@ class LottieGenerator {
       for (var index = 0; index < shapes.length; index++)
         if (shapes[index] case LottiePath(hasAnimatedGeometry: true))
           '__path${layerIndex}_${groupIndex}_$index'
-        else if (shapes[index] case LottieRect(hasAnimatedSize: true))
+        else if (shapes[index] case LottieRect(hasAnimatedGeometry: true))
           '_rrect${layerIndex}_${groupIndex}_$index',
     ];
     if (dependencies.isNotEmpty) {
       for (var index = 0; index < shapes.length; index++) {
         final shape = shapes[index];
-        if (shape is LottieRect && !shape.hasAnimatedSize) {
+        if (shape is LottieRect && !shape.hasAnimatedGeometry) {
           b.writeln('  static final RRect ${name}RRect$index = ${_rrectExpression(shape)};');
         }
         if (shape is LottieEllipse) {
@@ -1579,9 +1655,12 @@ class LottieGenerator {
     if (evenOdd) {
       b.writeln('    ..fillType = PathFillType.evenOdd');
     }
+    final matrix = _scaledCompoundStrokes.contains('${layerIndex}_$groupIndex')
+        ? ', matrix4: _compoundStrokeMatrix'
+        : '';
     for (var shapeIndex = 0; shapeIndex < shapes.length; shapeIndex++) {
       final shape = shapes[shapeIndex];
-      if (shape is LottieRect && shape.hasAnimatedSize) {
+      if (shape is LottieRect && shape.hasAnimatedGeometry) {
         b.writeln('    ..addRRect(_rrect${layerIndex}_${groupIndex}_${shapeIndex}Value)');
       } else if (shape is LottieRect) {
         b.writeln('    ..addRRect(${dependencies.isEmpty ? _rrectExpression(shape) : '${name}RRect$shapeIndex'})');
@@ -1589,7 +1668,7 @@ class LottieGenerator {
         b.writeln('    ..addOval(${dependencies.isEmpty ? _ellipseRectExpression(shape) : '${name}Rect$shapeIndex'})');
       } else if (shape is LottiePath) {
         final source = '__path${layerIndex}_${groupIndex}_$shapeIndex';
-        b.writeln('    ..addPath(${shape.hasAnimatedGeometry ? '${source}Value' : source}, Offset.zero)');
+        b.writeln('    ..addPath(${shape.hasAnimatedGeometry ? '${source}Value' : source}, Offset.zero$matrix)');
       }
     }
     b.writeln('  ;');
@@ -1889,6 +1968,7 @@ class LottieGenerator {
     final hasPosY = _hasAnimatedValue(layer.positionY);
     final hasScaleX = _hasAnimatedValue(layer.scaleX);
     final hasScaleY = _hasAnimatedValue(layer.scaleY);
+    final uniformScale = _hasUniformLayerScale(layer);
 
     final staticOpacity = _fmt(_staticScalarValue(layer.opacity, fallback: 100) / 100);
     if (hasOpacity) {
@@ -1909,8 +1989,9 @@ class LottieGenerator {
     }
     if (hasScaleX) {
       b.writeln('    final scaleX = _keyframes${index}ScaleX(frame) / 100;');
+      if (uniformScale) b.writeln('    if (scaleX == 0) return;');
     }
-    if (hasScaleY) {
+    if (hasScaleY && !uniformScale) {
       b.writeln('    final scaleY = _keyframes${index}ScaleY(frame) / 100;');
     }
 
@@ -1950,7 +2031,7 @@ class LottieGenerator {
     final scaleX = hasScaleX ? 'scaleX' : _staticScaleOrOne(layer.scaleX);
     final scaleY = hasScaleY ? 'scaleY' : _staticScaleOrOne(layer.scaleY);
     if (hasScale) {
-      b.writeln('    canvas.scale($scaleX, $scaleY);');
+      b.writeln(uniformScale ? '    canvas.scale($scaleX);' : '    canvas.scale($scaleX, $scaleY);');
     }
 
     if (hasAnchor) {
@@ -2818,7 +2899,9 @@ class LottieGenerator {
     b.writeln('    // Parent transform: ${_dartDocText(layer.name)}');
     if (hasTranslation) b.writeln('    canvas.translate($positionX, $positionY);');
     if (hasRotation) b.writeln('    canvas.rotate($rotation * math.pi / 180);');
-    if (hasScale) b.writeln('    canvas.scale($scaleX, $scaleY);');
+    if (hasScale) {
+      b.writeln(_hasUniformLayerScale(layer) ? '    canvas.scale($scaleX);' : '    canvas.scale($scaleX, $scaleY);');
+    }
     if (hasAnchor) {
       b.writeln('    canvas.translate(${_fmt(-(layer.anchorX ?? 0))}, ${_fmt(-(layer.anchorY ?? 0))});');
     }
@@ -3312,6 +3395,38 @@ class LottieGenerator {
   }
 
   // Skia's SmallPathRenderer considers local bounds up to 73 units.
+  static const _smallPathLimit = 73;
+
+  // Changing contours invalidate the atlas entry. Check the combined bounds of
+  // every pose at build time and leave curves and measured dashes alone.
+  bool _usesSmallCompoundStrokeSpace(Iterable<LottiePath> paths, List<LottieShape> paints) {
+    if (!paths.any((path) => path.hasAnimatedGeometry)) return false;
+    if (paints.any((paint) => paint is! LottieStroke || paint.dashLengths.isNotEmpty)) return false;
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+    for (final path in paths) {
+      for (final pose in [
+        path,
+        for (final frame in path.keyframes) ...[frame.start, frame.end],
+      ]) {
+        for (var i = 0; i < pose.vertices.length; i++) {
+          final incoming = pose.inTangents[i];
+          final outgoing = pose.outTangents[i];
+          if (incoming[0] != 0 || incoming[1] != 0 || outgoing[0] != 0 || outgoing[1] != 0) return false;
+          final vertex = pose.vertices[i];
+          left = math.min(left, vertex[0]);
+          top = math.min(top, vertex[1]);
+          right = math.max(right, vertex[0]);
+          bottom = math.max(bottom, vertex[1]);
+          if (right - left > _smallPathLimit || bottom - top > _smallPathLimit) return false;
+        }
+      }
+    }
+    return true;
+  }
+
   // Restrict the alternate coordinate space to small solid strokes sharing a trim.
   bool _usesSmallStrokeSpace(List<LottieShape> shapes, List<LottieShape> paints) {
     if (shapes case [final LottiePath path]) {
@@ -3320,7 +3435,7 @@ class LottieGenerator {
       if (!paints.whereType<LottieStroke>().any((stroke) => stroke.animatedWidth != null)) return false;
       for (var axis = 0; axis < 2; axis++) {
         final coordinates = path.vertices.map((vertex) => vertex[axis]);
-        if (coordinates.reduce(math.max) - coordinates.reduce(math.min) > 73) return false;
+        if (coordinates.reduce(math.max) - coordinates.reduce(math.min) > _smallPathLimit) return false;
       }
       return true;
     }
@@ -3392,14 +3507,14 @@ class LottieGenerator {
       renderMode: renderMode,
       path: pathName,
       suffix: suffix,
-      scaleStrokes: scaleStrokes,
+      strokeUnits: scaleStrokes ? '_strokeUnits' : null,
       prefix: 'trim',
       staticGeometry: false,
     );
   }
 
   bool _canUseCompoundFill({required LottieFill? fill, required List<LottieShape> shapes}) {
-    if (shapes case [LottieRect(hasAnimatedSize: true)] || [LottieEllipse(hasAnimatedSize: true)]) return false;
+    if (shapes case [LottieRect(hasAnimatedGeometry: true)] || [LottieEllipse(hasAnimatedSize: true)]) return false;
     return fill != null && shapes.isNotEmpty && (fill.fillRule == 2 || shapes.length > 1);
   }
 
@@ -3416,7 +3531,8 @@ class LottieGenerator {
     final animated = _groupParts(_layers.firstWhere((entry) => entry.index == layerIndex).layer.shapeGroups[groupIndex])
         .shapes
         .any(
-          (shape) => shape is LottiePath && shape.hasAnimatedGeometry || shape is LottieRect && shape.hasAnimatedSize,
+          (shape) =>
+              shape is LottiePath && shape.hasAnimatedGeometry || shape is LottieRect && shape.hasAnimatedGeometry,
         );
     final pathName = animated ? '$name(frame)' : name;
     final paintName = 'compoundFillPaint$groupIndex';
@@ -3437,7 +3553,15 @@ class LottieGenerator {
     double groupOpacity, {
     required _LottieRenderMode renderMode,
   }) {
-    final name = '_compoundStrokePath${layerIndex}_$groupIndex';
+    final suffix = '${layerIndex}_$groupIndex';
+    final name = '_compoundStrokePath$suffix';
+    final scaled = _scaledCompoundStrokes.contains(suffix);
+    if (scaled) {
+      b.writeln('    if (_compoundStrokeUnits != 1) {');
+      b.writeln('      canvas.save();');
+      b.writeln('      canvas.scale(1 / _compoundStrokeUnits);');
+      b.writeln('    }');
+    }
     final animated = _groupParts(_layers.firstWhere((entry) => entry.index == layerIndex).layer.shapeGroups[groupIndex])
         .shapes
         .whereType<LottiePath>()
@@ -3457,7 +3581,9 @@ class LottieGenerator {
       suffix: '$groupIndex',
       prefix: 'compound',
       staticGeometry: !animated,
+      strokeUnits: scaled ? '_compoundStrokeUnits' : null,
     );
+    if (scaled) b.writeln('    if (_compoundStrokeUnits != 1) canvas.restore();');
   }
 
   void _writeDrawRect(
@@ -3473,8 +3599,8 @@ class LottieGenerator {
   }) {
     final suffix = '${groupIndex}_$shapeIndex';
     final name = '_rrect${layerIndex}_${groupIndex}_$shapeIndex';
-    final bodyName = rect.hasAnimatedSize ? 'rect$suffix' : name;
-    if (rect.hasAnimatedSize) b.writeln('    final $bodyName = $name(frame);');
+    final bodyName = rect.hasAnimatedGeometry ? 'rect$suffix' : name;
+    if (rect.hasAnimatedGeometry) b.writeln('    final $bodyName = $name(frame);');
     _writePaints(
       b,
       paints,
@@ -3484,7 +3610,7 @@ class LottieGenerator {
       path: '(Path()..addRRect($bodyName))',
       draw: 'canvas.drawRRect($bodyName',
       suffix: suffix,
-      staticGeometry: !rect.hasAnimatedSize,
+      staticGeometry: !rect.hasAnimatedGeometry,
     );
   }
 
@@ -3567,7 +3693,7 @@ class LottieGenerator {
     required String suffix,
     required bool staticGeometry,
     String? draw,
-    bool scaleStrokes = false,
+    String? strokeUnits,
     String prefix = '',
   }) {
     var strokeIndex = 0;
@@ -3586,7 +3712,7 @@ class LottieGenerator {
           customizations,
           groupOpacity,
           renderMode: renderMode,
-          scaleStroke: scaleStrokes,
+          strokeUnits: strokeUnits,
           paint: strokeIndex == 0 ? name : '${name}_$strokeIndex',
           path: path,
           draw: draw,
@@ -3607,7 +3733,7 @@ class LottieGenerator {
     required String paint,
     required bool staticGeometry,
     String? draw,
-    bool scaleStroke = false,
+    String? strokeUnits,
   }) {
     var opacity = _fmt(stroke.opacity / 100 * groupOpacity);
     var width = _fmt(stroke.width);
@@ -3624,7 +3750,7 @@ class LottieGenerator {
       b.writeln('    final $width = $name(frame);');
       b.writeln('    if ($width > 0) {');
     }
-    if (scaleStroke) width = '$width * _strokeUnits';
+    if (strokeUnits != null) width = '$width * $strokeUnits';
     final color = _colorReference(stroke, customizations, 'layerOpacity * $opacity');
     b.writeln(
       '    final $paint = ${renderMode.strokePaint}..color = $color..strokeWidth = $width'
