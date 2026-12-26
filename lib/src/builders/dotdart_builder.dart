@@ -6,17 +6,17 @@ import 'dart:convert';
 
 import 'package:build/build.dart';
 import 'package:glob/glob.dart';
+import 'package:langlottie/langlottie.dart' as langlottie;
 import 'package:path/path.dart' as p;
 
 import '../generators/accessor_param.dart';
 import '../generators/generated_asset_spec.dart';
 import '../generators/generated_support_assembler.dart';
 import '../generators/image_generator.dart';
-import '../generators/lottie_generator.dart';
 import '../generators/namespace_assembler.dart';
 import '../generators/naming.dart';
 import '../generators/svg_generator.dart';
-import '../parsers/lottie_parser.dart';
+import '../parsers/dotdart_unsupported_feature_exception.dart';
 import '../parsers/raster/raster_parser.dart';
 import '../parsers/svg/svg_parser.dart';
 import 'discovered_asset.dart';
@@ -203,8 +203,10 @@ class _DotdartBuilder implements Builder {
         DotdartAssetType.svg => _parseSvgAsset(assetId, await buildStep.readAsString(assetId)),
         DotdartAssetType.raster => _parseRasterAsset(assetId, await buildStep.readAsBytes(assetId)),
       };
-    } on DotdartInvalidLottieException catch (error) {
-      throw DotdartInvalidLottieException('${assetId.path}: ${error.message}');
+    } on langlottie.InvalidLottieException catch (error) {
+      throw langlottie.InvalidLottieException('${assetId.path}: ${error.message}');
+    } on langlottie.UnsupportedLottieFeature catch (error) {
+      throw DotdartUnsupportedFeatureException('${assetId.path}: ${error.message}');
     } on DotdartInvalidSvgException catch (error) {
       throw DotdartInvalidSvgException('${assetId.path}: ${error.message}');
     } on DotdartUnsupportedFeatureException catch (error) {
@@ -216,22 +218,22 @@ class _DotdartBuilder implements Builder {
 
   DiscoveredAsset? _parseLottieAsset(AssetId assetId, String content) {
     if (!_isLottieJson(content)) return null;
-    final result = LottieParser.parse(content);
-    for (final warning in result.warnings) {
-      log.warning('$assetId: $warning');
-    }
-    final generator = LottieGenerator(result.animation, assetId.path);
+    final animation = langlottie.compileLottie(
+      source: content,
+      sourcePath: assetId.path,
+      widgetClassName: '_${Naming.widgetClassName(assetId.path)}',
+    );
     return _discoveredAsset(
       assetId: assetId,
       assetType: DotdartAssetType.lottie,
-      widgetClassName: generator.widgetClassName,
-      params: generator.params,
-      widgetSource: generator.generateWidgetClass(),
-      requiresGradient: generator.requiresGradient,
-      requiresLottieBackdrop: generator.requiresLottieBackdrop,
-      requiresImageFilter: generator.requiresImageFilter,
-      requiresPathMetrics: generator.requiresPathMetrics,
-      requiresTypedData: generator.requiresTypedData,
+      widgetClassName: animation.widgetClassName,
+      params: animation.params,
+      widgetSource: animation.widgetSource,
+      requiresGradient: animation.requiresGradient,
+      requiresLottieBackdrop: animation.requiresLottieBackdrop,
+      requiresImageFilter: animation.requiresImageFilter,
+      requiresPathMetrics: animation.requiresPathMetrics,
+      requiresTypedData: animation.requiresTypedData,
     );
   }
 
@@ -337,17 +339,15 @@ class _DotdartBuilder implements Builder {
     return PackageRootResolver.resolve(buildStep);
   }
 
+  // Folders can contain unrelated JSON. Exporters may omit the version field.
+  // Only identify candidates here. Langlottie validates the actual values.
   bool _isLottieJson(String content) {
     try {
-      final json = jsonDecode(content);
-      if (json is! Map<String, Object?>) return false;
-
-      return json.containsKey('v') &&
-          json.containsKey('fr') &&
-          json.containsKey('w') &&
-          json.containsKey('h') &&
-          json.containsKey('layers');
-    } catch (_) {
+      return switch (jsonDecode(content)) {
+        {'fr': _, 'w': _, 'h': _, 'layers': _} => true,
+        _ => false,
+      };
+    } on FormatException {
       return false;
     }
   }

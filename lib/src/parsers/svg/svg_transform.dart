@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import '../../models/svg_element.dart';
-import '../lottie_parser.dart' show DotdartUnsupportedFeatureException;
+import '../dotdart_unsupported_feature_exception.dart';
 
 /// Parses SVG translate, scale, rotate, matrix, skewX, and skewY operations.
 class SvgTransform {

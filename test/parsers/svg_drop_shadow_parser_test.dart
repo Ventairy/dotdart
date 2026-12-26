@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dotdart/src/parsers/lottie_parser.dart';
+import 'package:dotdart/src/parsers/dotdart_unsupported_feature_exception.dart';
 import 'package:dotdart/src/parsers/svg/svg_drop_shadow_parser.dart';
 import 'package:dotdart/src/parsers/svg/svg_mini_xml.dart';
 import 'package:flutter_test/flutter_test.dart';

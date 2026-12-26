@@ -1,6 +1,6 @@
 name: dotdart
 description: Build-time Flutter asset compiler that generates typed widgets for SVG, images, GIFs, and Lotties with automatic or animation-driven playback.
-version: 0.20.0
+version: 0.21.0
 homepage: https://github.com/Ventairy/dotdart
 repository: https://github.com/Ventairy/dotdart
 issue_tracker: https://github.com/Ventairy/dotdart/issues
@@ -23,6 +23,7 @@ dependencies:
     sdk: flutter
   glob: ^2.1.3
   image: ^4.8.0
+  langlottie: ^0.1.0
   path: ^1.9.0
   yaml: ^3.1.0
 

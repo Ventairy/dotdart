@@ -3,6 +3,7 @@
 // ignore_for_file: cascade_invocations
 
 import 'package:dart_style/dart_style.dart';
+import 'package:langlottie/langlottie.dart' show LottieSupport;
 import 'package:path/path.dart' as p;
 
 import 'generated_asset_spec.dart';
@@ -103,14 +104,15 @@ class NamespaceAssembler {
     final types = assets.map((a) => a.assetType).toSet();
     if (assets.any((asset) => asset.requiresEmbeddedImages)) b.write(SvgPatternEmitter.emit());
     if (types.contains(DotdartAssetType.svg) || types.contains(DotdartAssetType.lottie)) {
-      b.write(SharedEmitter.applyOpacityFunction());
+      // SVG and Lottie painters share this helper, even in mixed namespaces.
+      b.write(LottieSupport.applyOpacityFunction());
     }
     if (types.contains(DotdartAssetType.svg)) {
       b.write(SharedEmitter.svgSizingMixin());
     }
     if (types.contains(DotdartAssetType.lottie)) {
-      b.write(SharedEmitter.lottieAnimationStateMixin());
-      if (assets.any((asset) => asset.requiresLottieBackdrop)) b.write(SharedEmitter.lottieBackdrop());
+      b.write(LottieSupport.lottieAnimationStateMixin());
+      if (assets.any((asset) => asset.requiresLottieBackdrop)) b.write(LottieSupport.lottieBackdrop());
     }
     if (types.contains(DotdartAssetType.raster)) {
       b.write(SharedEmitter.thumbhashCode());

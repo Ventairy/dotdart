@@ -1,5 +1,5 @@
 import '../../models/svg_drop_shadow.dart';
-import '../lottie_parser.dart' show DotdartUnsupportedFeatureException;
+import '../dotdart_unsupported_feature_exception.dart';
 import 'svg_mini_xml.dart';
 
 /// Recognizes the single outer-shadow chain exported by vector editors.

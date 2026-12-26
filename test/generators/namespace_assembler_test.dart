@@ -410,7 +410,7 @@ void main() {
       expect(code, isNot(contains('_DotdartSvgSizing')));
     });
 
-    test('when assembling mixed SVG and Lottie assets, it should emit both shared mixins', () {
+    test('when mixing SVG and Lottie, it should emit both mixins and one opacity helper', () {
       final assembler = NamespaceAssembler(
         namespaceName: 'Mixed',
         folderSegment: 'mixed',
@@ -419,6 +419,7 @@ void main() {
       final code = assembler.assemble();
 
       expect(code, allOf(contains('_DotdartSvgSizing'), contains('_DotdartLottieAnimationState')));
+      expect('Color _dotdartApplyOpacity('.allMatches(code), hasLength(1));
     });
 
     test('when assembling mixed SVG, Lottie, and image assets, it should emit every required shared helper', () {

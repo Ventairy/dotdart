@@ -1,4 +1,5 @@
 import 'package:dart_style/dart_style.dart';
+import 'package:langlottie/langlottie.dart' show LottieSupport;
 
 /// Assembles declarations shared by dotdart-generated namespace libraries.
 class GeneratedSupportAssembler {
@@ -14,14 +15,7 @@ class GeneratedSupportAssembler {
       ..writeln()
       ..writeln('// coverage:ignore-file')
       ..writeln()
-      ..writeln('/// Controls automatic playback for generated Lottie widgets.')
-      ..writeln('enum LottiePlayback {')
-      ..writeln('  /// Plays the animation once and keeps the final frame visible.')
-      ..writeln('  once,')
-      ..writeln()
-      ..writeln('  /// Repeats the animation continuously.')
-      ..writeln('  loop,')
-      ..writeln('}');
+      ..writeln(LottieSupport.playback);
 
     return DartFormatter(
       languageVersion: DartFormatter.latestLanguageVersion,
