@@ -60,6 +60,13 @@ Add dotdart and build_runner as development dependencies:
 flutter pub add --dev dotdart build_runner
 ```
 
+Lottie generation works with the same setup locally and in CI. Langlottie
+includes the compiler, so the first build works offline after package
+installation. Generated widgets require only the Flutter SDK.
+
+Check [supported Lottie features](doc/asset-support.md#lottie) before
+exporting. Unsupported layers and shapes stop generation.
+
 ## Quick start
 
 Configure the inputs and output in your package's `pubspec.yaml`:
@@ -282,6 +289,8 @@ beside the namespace libraries for shared generated types such as
 - Dart `>=3.14.0 <4.0.0`
 - Flutter `>=3.50.0` for generation and generated widgets
 - `build_runner >=2.15.0` for the post-process builder flow
+- For Lottie generation, a macOS, Windows or glibc Linux build host
+  [supported by Langlottie](https://github.com/Ventairy/langlottie/tree/main/packages/dart/langlottie#requirements)
 
 ## Status
 

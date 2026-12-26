@@ -203,14 +203,14 @@ normal font fallback is used otherwise.
 
 Not supported:
 
-- image, audio, camera, or animated text layers
+- solid, image, audio, camera, or animated text layers
 - expressions, effects, precomposition time remapping, animated, translucent,
   expanded, inverted, or non-additive masks, luminance mattes, non-adjacent
   matte references, chains of masked matte sources, gradient strokes, or 3D layers
 - moving gradient endpoints or stops, off-center radial gradients, and animated
   fill opacity. Use a layer opacity animation for a fade.
-- animated group anchor or opacity; move animated anchors
-  to layers, or flatten or precompose groups that animate opacity
+- animated anchors on layers or groups, and animated group opacity.
+  Use position keyframes for movement and layer opacity for fades.
 - animated ellipse sizes combined with trim paths, shared compound shapes, or nested paints that require separate drawing operations
 - moving or resizing rectangles combined with trim paths, mixed compound shapes,
   or layers that require nested paint compositing. Give each moving rectangle
@@ -226,8 +226,10 @@ Not supported:
 - path keyframes that change the vertex count or open or closed status
 - trim paths combined with animated path geometry or reversed shape direction
 
-Unsupported layer and shape types that can be skipped safely produce build
-warnings. Features that would change rendering semantics fail generation.
+Unsupported Lottie layers, shapes and modifiers fail generation. The error
+identifies the asset and the affected property. If an older build warned
+about a skipped layer, remove it or export it as supported shapes before
+regenerating. For example, replace a solid layer with a filled rectangle.
 
 ## Images and GIFs
 

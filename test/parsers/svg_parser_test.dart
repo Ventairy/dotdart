@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:dotdart/src/models/svg_element.dart';
 import 'package:dotdart/src/models/svg_style.dart';
-import 'package:dotdart/src/parsers/lottie_parser.dart';
+import 'package:dotdart/src/parsers/dotdart_unsupported_feature_exception.dart';
 import 'package:dotdart/src/parsers/svg/svg_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -11,6 +11,8 @@ be self-contained, analyzable, deterministic, and safe on low-end devices.
 
 ## Environment and commands
 
+- Langlottie bundles its compiler. Keep Lottie generation free of extra
+  toolchain installs and network requests on developer machines and in CI.
 - Flutter is pinned by `.fvmrc`. Never use an untracked global Flutter SDK.
 - Use the root `Makefile` for local development; this repository does not use
   Melos. GitHub Actions workflows must run the underlying FVM, Dart, and Flutter
@@ -43,10 +45,14 @@ lib/
 ├── dotdart.dart
 └── src/
     ├── builders/    # config, discovery, manifests, package roots, output safety
-    ├── generators/  # SVG, Lottie, image/GIF, namespaces, shared source emission
+    ├── generators/  # SVG, image/GIF, namespaces, shared source emission
     ├── models/      # parsed immutable asset models
-    └── parsers/     # Lottie JSON, image/GIF metadata/thumbhash, minimal SVG
+    └── parsers/     # image/GIF metadata/thumbhash, minimal SVG
 ```
+
+Langlottie owns Lottie parsing, Flutter code generation and playback helpers.
+The builder supplies private widget names and assembles the resulting source
+and constructor metadata into the same namespaces as the other assets.
 
 The public library exports only `dotdartBuilder` and
 `dotdartPostProcessBuilder`. These two builder factories are the deliberate

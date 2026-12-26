@@ -1,3 +1,13 @@
+## 0.21.0
+
+- Generate Lottie widgets with Langlottie's bundled compiler. Existing
+  configuration, namespace accessors and playback controls are unchanged.
+- **Breaking change.** Unsupported Lottie layers and shapes now stop
+  generation. Convert previously skipped artwork to supported shapes or
+  remove unused layers before regenerating.
+- Discover Lottie files in asset folders even if the exporter omitted
+  the version field.
+
 ## 0.20.0
 
 - Lottie rectangles can move and resize at the same time, including along

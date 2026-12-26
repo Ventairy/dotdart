@@ -10,7 +10,7 @@ import '../../models/svg_image_pattern.dart';
 import '../../models/svg_linear_gradient.dart';
 import '../../models/svg_radial_gradient.dart';
 import '../../models/svg_style.dart';
-import '../lottie_parser.dart' show DotdartUnsupportedFeatureException;
+import '../dotdart_unsupported_feature_exception.dart';
 import 'svg_drop_shadow_parser.dart';
 import 'svg_geometry_bounds.dart';
 import 'svg_mini_xml.dart';

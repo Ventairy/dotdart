@@ -54,6 +54,13 @@ class GeneratedConsumerFixture {
       workingDirectory: fixtureDirectory.path,
     );
     final firstGeneratedSources = _generatedSourceSnapshot(fixtureDirectory);
+    // Build dependencies are on the fixture's package map, so analysis alone
+    // would let an accidental runtime dependency on a generator slip through.
+    final externalPackage = RegExp("""^(import|export) ['"]package:(?!flutter/)[^'"]+""", multiLine: true);
+    for (final entry in firstGeneratedSources.entries) {
+      expect(externalPackage.firstMatch(entry.value)?.group(0), isNull, reason: entry.key);
+    }
+
     await _run(executable: dart, arguments: const ['analyze', 'lib', 'test'], workingDirectory: fixtureDirectory.path);
     await _run(executable: flutter, arguments: const ['test'], workingDirectory: fixtureDirectory.path);
     await _run(

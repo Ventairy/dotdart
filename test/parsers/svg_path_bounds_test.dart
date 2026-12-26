@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:dotdart/src/models/svg_element.dart';
-import 'package:dotdart/src/parsers/lottie_parser.dart';
+import 'package:dotdart/src/parsers/dotdart_unsupported_feature_exception.dart';
 import 'package:dotdart/src/parsers/svg/svg_parser.dart';
 import 'package:dotdart/src/parsers/svg/svg_path_bounds.dart';
 import 'package:flutter_test/flutter_test.dart';

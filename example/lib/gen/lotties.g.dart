@@ -840,7 +840,7 @@ final class AlphaMatteOverrides {
   final Color? blueColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/alpha_matte.json`.
+/// A generated animated widget from `assets/lotties/alpha_matte.json`.
 ///
 /// Renders a 2000ms animation
 /// (60 frames at 30.0Hz)
@@ -1068,21 +1068,6 @@ class _AlphaMattePainter extends CustomPainter {
         layerOpacity * 1,
       );
     canvas.drawRRect(_rrect2_0_0, fillPaint0_0);
-  }
-
-  void _draw3(Canvas canvas, double frame, double inheritedOpacity) {
-    final layerOpacity = inheritedOpacity * 1;
-    if (layerOpacity <= 0) return;
-    canvas.save();
-    canvas.clipRect(const Rect.fromLTWH(0, 0, 100, 100));
-    final matteBounds2 = canvas.getLocalClipBounds();
-    canvas.saveLayer(matteBounds2, _matteContentPaint);
-    _drawRed2(canvas, frame, layerOpacity);
-    canvas.saveLayer(matteBounds2, _alphaPaint);
-    _drawMask1(canvas, frame, 1);
-    canvas.restore();
-    canvas.restore();
-    canvas.restore();
   }
 
   void _drawBlue4(Canvas canvas, double frame, double inheritedOpacity) {
@@ -1410,7 +1395,7 @@ final class CataquiJobCardsCarouselOverrides {
   final Color? jobCard06ArtworkColor5;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/cataqui_job_cards_carousel.json`.
+/// A generated animated widget from `assets/lotties/cataqui_job_cards_carousel.json`.
 ///
 /// Renders a 18000ms animation
 /// (1080 frames at 60.0Hz)
@@ -12978,7 +12963,7 @@ final class ColorFillsOverrides {
   final Color? swatchesColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/color_fills.json`.
+/// A generated animated widget from `assets/lotties/color_fills.json`.
 ///
 /// Renders a 1050ms animation
 /// (21 frames at 20.0Hz)
@@ -13255,7 +13240,7 @@ final class ColorStrokeOverrides {
   final Color? backgroundColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/color_stroke.json`.
+/// A generated animated widget from `assets/lotties/color_stroke.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -13600,7 +13585,7 @@ final class CurvedMotionOverrides {
   final Color? movingDotColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/curved_motion.json`.
+/// A generated animated widget from `assets/lotties/curved_motion.json`.
 ///
 /// Renders a 1000ms animation
 /// (30 frames at 30.0Hz)
@@ -14032,7 +14017,7 @@ final class DashedLineOverrides {
   final Color? dashedLineColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/dashed_line.json`.
+/// A generated animated widget from `assets/lotties/dashed_line.json`.
 ///
 /// Renders a 1000ms animation
 /// (60 frames at 60.0Hz)
@@ -14293,7 +14278,7 @@ final class EllipseSizeOverrides {
   final Color? color2;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/ellipse_size.json`.
+/// A generated animated widget from `assets/lotties/ellipse_size.json`.
 ///
 /// Renders a 2000ms animation
 /// (60 frames at 30.0Hz)
@@ -14564,7 +14549,7 @@ final class GroupMotionOverrides {
   final Color? color1;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/group_motion.json`.
+/// A generated animated widget from `assets/lotties/group_motion.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -14907,7 +14892,7 @@ final class PathMorphOverrides {
   final Color? morphColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/path_morph.json`.
+/// A generated animated widget from `assets/lotties/path_morph.json`.
 ///
 /// Renders a 1000ms animation
 /// (60 frames at 60.0Hz)
@@ -15067,7 +15052,9 @@ class _PathMorphPainter extends CustomPainter {
       var progress = 0.0;
       if (frame > 0) progress = frame / 30;
       final t = progress;
-      if (__path0_0_0Segment == 0 && __path0_0_0T == t) return __path0_0_0Value;
+      if (__path0_0_0Segment == 0 && __path0_0_0T == t) {
+        return __path0_0_0Value;
+      }
       __path0_0_0Segment = 0;
       __path0_0_0T = t;
       __path0_0_0Value
@@ -15083,7 +15070,9 @@ class _PathMorphPainter extends CustomPainter {
     if (frame < 60) {
       final progress = (frame - 30) / 30;
       final t = progress;
-      if (__path0_0_0Segment == 1 && __path0_0_0T == t) return __path0_0_0Value;
+      if (__path0_0_0Segment == 1 && __path0_0_0T == t) {
+        return __path0_0_0Value;
+      }
       __path0_0_0Segment = 1;
       __path0_0_0T = t;
       __path0_0_0Value
@@ -15104,7 +15093,9 @@ class _PathMorphPainter extends CustomPainter {
       return __path0_0_0Value;
     }
     const t = 0.0;
-    if (__path0_0_0Segment == 2 && __path0_0_0T == t) return __path0_0_0Value;
+    if (__path0_0_0Segment == 2 && __path0_0_0T == t) {
+      return __path0_0_0Value;
+    }
     __path0_0_0Segment = 2;
     __path0_0_0T = t;
     __path0_0_0Value
@@ -15165,7 +15156,7 @@ final class PulseOverrides {
   final Color? fixtureColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/pulse.json`.
+/// A generated animated widget from `assets/lotties/pulse.json`.
 ///
 /// Renders a 1000ms animation
 /// (30 frames at 30.0Hz)
@@ -15416,7 +15407,7 @@ final class RectangleMotionOverrides {
   final Color? motionColor2;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/rectangle_motion.json`.
+/// A generated animated widget from `assets/lotties/rectangle_motion.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -15862,7 +15853,7 @@ final class RotatingCutoutOverrides {
   final Color? color1;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/rotating_cutout.json`.
+/// A generated animated widget from `assets/lotties/rotating_cutout.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -16110,7 +16101,7 @@ final class StrokeBadgeOverrides {
   final Color? badgeColor2;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/stroke_badge.json`.
+/// A generated animated widget from `assets/lotties/stroke_badge.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -16531,7 +16522,7 @@ final class StrokeMotionOverrides {
   final Color? lineColor2;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/stroke_motion.json`.
+/// A generated animated widget from `assets/lotties/stroke_motion.json`.
 ///
 /// Renders a 1033ms animation
 /// (31 frames at 30.0Hz)
@@ -16893,7 +16884,7 @@ final class TrimPathOverrides {
   final Color? lineColor;
 }
 
-/// A dotdart-generated animated widget from `assets/lotties/trim_path.json`.
+/// A generated animated widget from `assets/lotties/trim_path.json`.
 ///
 /// Renders a 1000ms animation
 /// (30 frames at 30.0Hz)
