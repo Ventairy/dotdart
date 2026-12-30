@@ -28,25 +28,26 @@ runs:
         channel: stable
         flutter-version-file: .fvmrc
         cache: true
-    - name: Register the installed SDK with FVM
+    - name: Install FVM
       shell: bash
       run: |
-        set -euo pipefail
-        version="$(jq -er .flutter .fvmrc)"
-        test "$(flutter --version --machine | jq -er .frameworkVersion)" = "$version"
+        test "$(flutter --version --machine | jq -er .frameworkVersion)" = "$(jq -er .flutter .fvmrc)"
         dart pub global activate fvm 4.4.1
-        export FVM_CACHE_PATH="$RUNNER_TEMP/dotdart-fvm"
-        if [[ "$RUNNER_OS" == Windows ]]; then
-          export FVM_CACHE_PATH="$(cygpath -w "$FVM_CACHE_PATH")"
-          export SDK_VERSION="$version"
-          powershell.exe -NoProfile -NonInteractive -Command '
-            $ErrorActionPreference = "Stop"
-            $versions = Join-Path $env:FVM_CACHE_PATH versions
-            New-Item -ItemType Directory -Force -Path $versions
-            New-Item -ItemType Junction -Path (Join-Path $versions $env:SDK_VERSION) -Target $env:FLUTTER_ROOT'
-          echo "FVM_CACHE_PATH=$FVM_CACHE_PATH" >> "$(cygpath -u "$GITHUB_ENV")"
-        else
-          mkdir -p "$FVM_CACHE_PATH/versions"
-          ln -s "$FLUTTER_ROOT" "$FVM_CACHE_PATH/versions/$version"
-          echo "FVM_CACHE_PATH=$FVM_CACHE_PATH" >> "$GITHUB_ENV"
-        fi
+    - name: Register SDK with FVM
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        cache="$RUNNER_TEMP/dotdart-fvm"
+        mkdir -p "$cache/versions"
+        ln -s "$FLUTTER_ROOT" "$cache/versions/$(jq -er .flutter .fvmrc)"
+        echo "FVM_CACHE_PATH=$cache" >> "$GITHUB_ENV"
+    - name: Register SDK with FVM on Windows
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $version = (Get-Content -Raw .fvmrc | ConvertFrom-Json).flutter
+        $cache = Join-Path $env:RUNNER_TEMP dotdart-fvm
+        $versions = Join-Path $cache versions
+        New-Item -ItemType Directory -Force -Path $versions
+        New-Item -ItemType Junction -Path (Join-Path $versions $version) -Target $env:FLUTTER_ROOT
+        "FVM_CACHE_PATH=$cache" >> $env:GITHUB_ENV
