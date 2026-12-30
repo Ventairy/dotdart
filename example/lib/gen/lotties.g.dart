@@ -6,6 +6,10 @@
 // coverage:ignore-file
 // Generated canvas and paint sequences intentionally use repeated receiver calls.
 // ignore_for_file: cascade_invocations, unused_element, unused_element_parameter
+// Langlottie 0.2 infers the ticker return type and emits compact painter code.
+// ignore_for_file: always_declare_return_types, type_annotate_public_apis
+// ignore_for_file: avoid_multiple_declarations_per_line, curly_braces_in_flow_control_structures
+// ignore_for_file: prefer_int_literals
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -27,6 +31,8 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   double? get lottieWidgetWidth;
   double? get lottieWidgetHeight;
   Animation<double>? get lottieProgress;
+  bool get lottieHasMotion => true;
+  double Function(double)? get lottieHold => null;
   double get lastPaintedProgress;
   Duration get lottieDelay;
   Duration? get lottieDuration;
@@ -39,6 +45,30 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 
   Widget buildPainter({required double width, required double height});
 
+  // A RepaintBoundary records in local coordinates. Follow the same path
+  // as getTransformTo(null), excluding the root's device pixel ratio.
+  // Reuse one matrix per state and the call stack for the ancestor path.
+  static void _place(RenderObject child, Matrix4 result) {
+    final parent = child.parent;
+    if (parent == null || parent.parent == null) return;
+    _place(parent, result);
+    parent.applyPaintTransform(child, result);
+  }
+
+  late final _placement = Matrix4.identity();
+
+  double measureZoom() {
+    final node = context.findRenderObject();
+    if (node == null || !node.attached) return 1;
+    _place(node, _placement..setIdentity());
+    final m = _placement.storage;
+    if (m[3] != 0 || m[7] != 0 || m[15] != 1) return double.infinity;
+    final x = m[0] * m[0] + m[1] * m[1];
+    final y = m[4] * m[4] + m[5] * m[5];
+    final skew = m[0] * m[4] + m[1] * m[5];
+    return math.sqrt(math.max(x, y) + skew.abs());
+  }
+
   AnimationController? _controller;
   bool _externallyControlled = false;
   Timer? _delayTimer;
@@ -47,13 +77,72 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   LottiePlayback? _activePlayback;
   bool _hasCompletedInitialDelay = false;
   bool _canAnimateForLifecycle = true;
+  Timer? _wakeTimer;
+  Duration _sleepStart = Duration.zero;
+  late final void Function(bool) _mute;
+
+  // A muted Flutter ticker stops scheduling frames, but keeps elapsed
+  // time. The timer only wakes it; AnimationController owns the clock.
+  @override
+  createTicker(void Function(Duration) onTick) {
+    if (lottieHold == null) return super.createTicker(onTick);
+    final ticker = super.createTicker((elapsed) {
+      onTick(elapsed);
+      _sleepIfStill();
+    });
+    _mute = (mute) => ticker.muted =
+        mute || !TickerMode.getValuesNotifier(context).value.enabled;
+    return ticker;
+  }
+
+  void _sleepIfStill() {
+    final controller = _controller!;
+    if (!controller.isAnimating || _wakeTimer != null) return;
+    final value = controller.value;
+    final until = lottieHold!(value);
+    if (until <= value) return;
+    final binding = WidgetsBinding.instance;
+    if (binding.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      return;
+    }
+    final remaining = ((until - value) * _activeDuration!.inMicroseconds)
+        .floor();
+    if (remaining <= 80000) return;
+    // Resume two refreshes early at 60 Hz so the first changing pose is ready.
+    _sleepStart = binding.currentSystemFrameTimeStamp;
+    _mute(true);
+    _wakeTimer = Timer(Duration(microseconds: remaining - 34000), _wake);
+  }
+
+  void _wake() {
+    _wakeTimer?.cancel();
+    _wakeTimer = null;
+    _mute(false);
+  }
+
+  void _cancelHold() {
+    if (_wakeTimer == null) return;
+    _wake();
+    // An update can change duration or playback during the hold. Carry
+    // the elapsed part of the old timeline over to the new controller run.
+    final elapsed =
+        WidgetsBinding.instance.currentSystemFrameTimeStamp - _sleepStart;
+    final controller = _controller!;
+    final value =
+        controller.value +
+        elapsed.inMicroseconds / _activeDuration!.inMicroseconds;
+    controller.value = _activePlayback == LottiePlayback.loop
+        ? value % 1
+        : value;
+  }
 
   bool _shouldAnimate() {
     final disableAnimations =
         lottieRespectDisableAnimations &&
         ((MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
             (MediaQuery.maybeReduceMotionOf(context) ?? false));
-    return lottieProgress == null &&
+    return lottieHasMotion &&
+        lottieProgress == null &&
         _canAnimateForLifecycle &&
         !disableAnimations;
   }
@@ -79,6 +168,7 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
         _activePlayback == lottiePlayback) {
       return;
     }
+    _cancelHold();
     controller.stop();
     controller.duration = duration;
     _activeDuration = duration;
@@ -99,9 +189,11 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 
   void _syncController() {
     _validateTiming();
+    if (!lottieHasMotion) return;
     if (lottieProgress != null) {
       if (!_externallyControlled) {
         _cancelDelay();
+        _cancelHold();
         _controller?.stop();
         _hasCompletedInitialDelay = true;
         _externallyControlled = true;
@@ -126,6 +218,7 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
 
     if (!_shouldAnimate()) {
       _cancelDelay();
+      _cancelHold();
       _controller!.stop();
       return;
     }
@@ -179,6 +272,7 @@ mixin _DotdartLottieAnimationState<T extends StatefulWidget>
   void dispose() {
     if (_controller != null) WidgetsBinding.instance.removeObserver(this);
     _delayTimer?.cancel();
+    _wakeTimer?.cancel();
     _controller?.dispose();
     super.dispose();
   }
@@ -236,8 +330,11 @@ class _DotdartLottieBackdrop {
   _DotdartLottieBackdrop(this._key, {required this._defer})
     : _source = Rect.fromLTWH(0, 0, _key.$2, _key.$3);
 
-  // Bound the total live pixel count per library, including size and color variants.
-  static const _maxPixels = 1024 * 1024;
+  // One library can contain many animations. Limit storage by pixels and
+  // leave room for small, shared tiles without retaining an unbounded map.
+  static const _maxSide = 1024;
+  static const _maxPixels = _maxSide * _maxSide;
+  static const _maxEntries = 64;
   static final _live = <(Object, double, double), _DotdartLottieBackdrop>{};
   static int _pixels = 0;
   static final _paint = Paint()..filterQuality = FilterQuality.low;
@@ -254,8 +351,13 @@ class _DotdartLottieBackdrop {
     required double width,
     required double height,
     required bool enabled,
+    bool wholeLayer = false,
   }) {
-    if (!enabled || width < 1 || height < 1 || width > 1024 || height > 1024) {
+    if (!enabled ||
+        width < 1 ||
+        height < 1 ||
+        width > _maxSide ||
+        height > _maxSide) {
       previous?.release();
       return null;
     }
@@ -268,9 +370,13 @@ class _DotdartLottieBackdrop {
       return shared;
     }
     final area = width.ceil() * height.ceil();
-    if (area > _maxPixels ~/ 4 ||
-        _pixels + area > _maxPixels ||
-        _live.length >= 16) {
+    // A full composition may need a second, equally sharp copy while the
+    // first one leaves the viewport. Both count against the same pool.
+    final budget = wholeLayer ? _maxPixels * 2 : _maxPixels;
+    final limit = wholeLayer ? _maxPixels : _maxPixels ~/ 4;
+    if (area > limit ||
+        _pixels + area > budget ||
+        _live.length >= _maxEntries) {
       return null;
     }
     _pixels += area;
@@ -286,6 +392,12 @@ class _DotdartLottieBackdrop {
     _image?.dispose();
   }
 
+  bool readyToRecord() {
+    if (!_defer) return true;
+    _defer = false;
+    return false;
+  }
+
   bool drawIfReady(Canvas canvas, Rect bounds) {
     final image = _image;
     if (image == null) return false;
@@ -293,24 +405,33 @@ class _DotdartLottieBackdrop {
     return true;
   }
 
-  // Round the storage dimensions only. Rounding the transform would resample
-  // edges even at the intended display size.
-  void prepare(Canvas canvas, Rect bounds, void Function(Canvas) render) {
-    if (_defer) {
-      _defer = false;
-      render(canvas);
-      return;
-    }
+  ui.Image image(void Function(Canvas) render) {
+    final cached = _image;
+    if (cached != null) return cached;
     final recorder = ui.PictureRecorder();
-    final target = Canvas(recorder)
-      ..scale(_source.width / bounds.width, _source.height / bounds.height);
-    render(target);
+    render(Canvas(recorder));
     final picture = recorder.endRecording();
     try {
-      _image = picture.toImageSync(_key.$2.ceil(), _key.$3.ceil());
+      return _image = picture.toImageSync(_key.$2.ceil(), _key.$3.ceil());
     } finally {
       picture.dispose();
     }
+  }
+
+  // Round the storage dimensions only. Rounding the transform would resample
+  // edges even at the intended display size.
+  void prepare(Canvas canvas, Rect bounds, void Function(Canvas) render) {
+    if (!readyToRecord()) {
+      render(canvas);
+      return;
+    }
+    image((target) {
+      target.scale(
+        _source.width / bounds.width,
+        _source.height / bounds.height,
+      );
+      render(target);
+    });
     drawIfReady(canvas, bounds);
   }
 }
@@ -838,6 +959,12 @@ final class AlphaMatteOverrides {
 
   /// Replacement color for the `blue` Lottie layer.
   final Color? blueColor;
+
+  bool _matches(AlphaMatteOverrides other) =>
+      identical(this, other) ||
+      maskColor == other.maskColor &&
+          redColor == other.redColor &&
+          blueColor == other.blueColor;
 }
 
 /// A generated animated widget from `assets/lotties/alpha_matte.json`.
@@ -907,6 +1034,7 @@ class _AlphaMatteState extends State<_AlphaMatte>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_AlphaMatte> {
   _AlphaMattePainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -946,8 +1074,18 @@ class _AlphaMatteState extends State<_AlphaMatte>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _AlphaMattePainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _AlphaMatte._lottieWidth,
       canvasScaleY: height / _AlphaMatte._lottieHeight,
@@ -956,7 +1094,7 @@ class _AlphaMatteState extends State<_AlphaMatte>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -1104,7 +1242,7 @@ class _AlphaMattePainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -1393,6 +1531,97 @@ final class CataquiJobCardsCarouselOverrides {
 
   /// Replacement color for the `Job Card 06 / Artwork` Lottie layer.
   final Color? jobCard06ArtworkColor5;
+
+  bool _matches(CataquiJobCardsCarouselOverrides other) =>
+      identical(this, other) ||
+      jobCard01TextPostedTimeText == other.jobCard01TextPostedTimeText &&
+          jobCard01TextJobTitleText == other.jobCard01TextJobTitleText &&
+          jobCard01TextPayText == other.jobCard01TextPayText &&
+          jobCard01TextDescriptionText == other.jobCard01TextDescriptionText &&
+          jobCard02TextPostedTimeText == other.jobCard02TextPostedTimeText &&
+          jobCard02TextJobTitleText == other.jobCard02TextJobTitleText &&
+          jobCard02TextPayText == other.jobCard02TextPayText &&
+          jobCard02TextDescriptionText == other.jobCard02TextDescriptionText &&
+          jobCard03TextPostedTimeText == other.jobCard03TextPostedTimeText &&
+          jobCard03TextJobTitleText == other.jobCard03TextJobTitleText &&
+          jobCard03TextPayText == other.jobCard03TextPayText &&
+          jobCard03TextDescriptionText == other.jobCard03TextDescriptionText &&
+          jobCard04TextPostedTimeText == other.jobCard04TextPostedTimeText &&
+          jobCard04TextJobTitleText == other.jobCard04TextJobTitleText &&
+          jobCard04TextPayText == other.jobCard04TextPayText &&
+          jobCard04TextDescriptionText == other.jobCard04TextDescriptionText &&
+          jobCard05TextPostedTimeText == other.jobCard05TextPostedTimeText &&
+          jobCard05TextJobTitleText == other.jobCard05TextJobTitleText &&
+          jobCard05TextPayText == other.jobCard05TextPayText &&
+          jobCard05TextDescriptionText == other.jobCard05TextDescriptionText &&
+          jobCard06TextPostedTimeText == other.jobCard06TextPostedTimeText &&
+          jobCard06TextJobTitleText == other.jobCard06TextJobTitleText &&
+          jobCard06TextPayText == other.jobCard06TextPayText &&
+          jobCard06TextDescriptionText == other.jobCard06TextDescriptionText &&
+          jobCard01TextPostedTimeTextColor ==
+              other.jobCard01TextPostedTimeTextColor &&
+          jobCard01TextJobTitleTextColor ==
+              other.jobCard01TextJobTitleTextColor &&
+          jobCard01TextPayTextColor == other.jobCard01TextPayTextColor &&
+          jobCard01TextDescriptionTextColor ==
+              other.jobCard01TextDescriptionTextColor &&
+          jobCard01ArtworkColor1 == other.jobCard01ArtworkColor1 &&
+          jobCard01ArtworkColor2 == other.jobCard01ArtworkColor2 &&
+          jobCard01ArtworkColor3 == other.jobCard01ArtworkColor3 &&
+          jobCard01ArtworkColor4 == other.jobCard01ArtworkColor4 &&
+          jobCard01ArtworkColor5 == other.jobCard01ArtworkColor5 &&
+          jobCard02TextPostedTimeTextColor ==
+              other.jobCard02TextPostedTimeTextColor &&
+          jobCard02TextJobTitleTextColor ==
+              other.jobCard02TextJobTitleTextColor &&
+          jobCard02TextPayTextColor == other.jobCard02TextPayTextColor &&
+          jobCard02TextDescriptionTextColor ==
+              other.jobCard02TextDescriptionTextColor &&
+          jobCard02ArtworkColor1 == other.jobCard02ArtworkColor1 &&
+          jobCard02ArtworkColor2 == other.jobCard02ArtworkColor2 &&
+          jobCard03TextPostedTimeTextColor ==
+              other.jobCard03TextPostedTimeTextColor &&
+          jobCard03TextJobTitleTextColor ==
+              other.jobCard03TextJobTitleTextColor &&
+          jobCard03TextPayTextColor == other.jobCard03TextPayTextColor &&
+          jobCard03TextDescriptionTextColor ==
+              other.jobCard03TextDescriptionTextColor &&
+          jobCard03ArtworkColor1 == other.jobCard03ArtworkColor1 &&
+          jobCard03ArtworkColor2 == other.jobCard03ArtworkColor2 &&
+          jobCard03ArtworkColor3 == other.jobCard03ArtworkColor3 &&
+          jobCard03ArtworkColor4 == other.jobCard03ArtworkColor4 &&
+          jobCard04TextPostedTimeTextColor ==
+              other.jobCard04TextPostedTimeTextColor &&
+          jobCard04TextJobTitleTextColor ==
+              other.jobCard04TextJobTitleTextColor &&
+          jobCard04TextPayTextColor == other.jobCard04TextPayTextColor &&
+          jobCard04TextDescriptionTextColor ==
+              other.jobCard04TextDescriptionTextColor &&
+          jobCard04ArtworkColor1 == other.jobCard04ArtworkColor1 &&
+          jobCard04ArtworkColor2 == other.jobCard04ArtworkColor2 &&
+          jobCard04ArtworkColor3 == other.jobCard04ArtworkColor3 &&
+          jobCard05TextPostedTimeTextColor ==
+              other.jobCard05TextPostedTimeTextColor &&
+          jobCard05TextJobTitleTextColor ==
+              other.jobCard05TextJobTitleTextColor &&
+          jobCard05TextPayTextColor == other.jobCard05TextPayTextColor &&
+          jobCard05TextDescriptionTextColor ==
+              other.jobCard05TextDescriptionTextColor &&
+          jobCard05ArtworkColor1 == other.jobCard05ArtworkColor1 &&
+          jobCard05ArtworkColor2 == other.jobCard05ArtworkColor2 &&
+          jobCard05ArtworkColor3 == other.jobCard05ArtworkColor3 &&
+          jobCard06TextPostedTimeTextColor ==
+              other.jobCard06TextPostedTimeTextColor &&
+          jobCard06TextJobTitleTextColor ==
+              other.jobCard06TextJobTitleTextColor &&
+          jobCard06TextPayTextColor == other.jobCard06TextPayTextColor &&
+          jobCard06TextDescriptionTextColor ==
+              other.jobCard06TextDescriptionTextColor &&
+          jobCard06ArtworkColor1 == other.jobCard06ArtworkColor1 &&
+          jobCard06ArtworkColor2 == other.jobCard06ArtworkColor2 &&
+          jobCard06ArtworkColor3 == other.jobCard06ArtworkColor3 &&
+          jobCard06ArtworkColor4 == other.jobCard06ArtworkColor4 &&
+          jobCard06ArtworkColor5 == other.jobCard06ArtworkColor5;
 }
 
 /// A generated animated widget from `assets/lotties/cataqui_job_cards_carousel.json`.
@@ -1463,6 +1692,7 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_CataquiJobCardsCarousel> {
   _CataquiJobCardsCarouselPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -1502,8 +1732,24 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final density =
+        MediaQuery.maybeDevicePixelRatioOf(context) ??
+        View.of(context).devicePixelRatio;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current._density == density &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _CataquiJobCardsCarouselPainter(
-      animationProgress: widget.progress ?? _controller!,
+      density: density,
+      measureZoom: measureZoom,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _CataquiJobCardsCarousel._lottieWidth,
       canvasScaleY: height / _CataquiJobCardsCarousel._lottieHeight,
@@ -1513,7 +1759,7 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
     );
     _painter?.disposeResources();
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -1530,6 +1776,8 @@ class _CataquiJobCardsCarouselState extends State<_CataquiJobCardsCarousel>
 
 class _CataquiJobCardsCarouselPainter extends CustomPainter {
   _CataquiJobCardsCarouselPainter({
+    required this._density,
+    required this._measureZoom,
     required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
@@ -1538,6 +1786,79 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     required this.overrides,
     required this._animationProgress,
   }) : super(repaint: _animationProgress);
+
+  final double _density;
+  final double Function() _measureZoom;
+  double? _measuredZoom;
+  double get _zoom => _measuredZoom ??= _measureZoom();
+
+  // Bound the largest stretch including nested scale and skew.
+  bool _withinScale(Canvas canvas, double maximum) {
+    final m = canvas.getTransform();
+    final x = m[0] * m[0] + m[1] * m[1];
+    final y = m[4] * m[4] + m[5] * m[5];
+    final skew = m[0] * m[4] + m[1] * m[5];
+    final limit = maximum / (_density * _zoom);
+    return m[3] == 0 &&
+        m[7] == 0 &&
+        math.max(x, y) + skew.abs() <= limit * limit;
+  }
+
+  var _visible = <int, _DotdartLottieBackdrop>{};
+  var _previous = <int, _DotdartLottieBackdrop>{};
+
+  // Leave room for bilinear filtering, especially on small type. Large
+  // drawings and enlarged ancestors use the original vector operations.
+  double _layerResolution(
+    double w,
+    double h,
+    double factor, {
+    required bool text,
+  }) {
+    final scale = _density * math.max(_canvasScaleX, _canvasScaleY) * factor;
+    const side = _DotdartLottieBackdrop._maxSide - 1;
+    return math.min(scale * (text ? 1.4 : 1.25), side / math.max(w, h));
+  }
+
+  bool _drawFixedLayer(
+    Canvas canvas,
+    int id,
+    Rect bounds,
+    double scale,
+    void Function(Canvas) record,
+  ) {
+    if (!clip ||
+        _animationProgress is AlwaysStoppedAnimation<double> ||
+        scale <= 0 ||
+        !_withinScale(canvas, scale * .82)) {
+      return false;
+    }
+    final layer =
+        _visible[id] ??
+        _previous.remove(id) ??
+        _DotdartLottieBackdrop.resolve(
+          previous: null,
+          artwork: (overrides, id),
+          width: bounds.width * scale,
+          height: bounds.height * scale,
+          enabled: true,
+          wholeLayer: true,
+        );
+    if (layer == null) return false;
+    _visible[id] = layer;
+    if (!layer.drawIfReady(canvas, bounds))
+      layer.prepare(canvas, bounds, record);
+    return true;
+  }
+
+  void _releaseHiddenLayers() {
+    for (final layer in _previous.values) {
+      layer.release();
+    }
+    final spare = _previous..clear();
+    _previous = _visible;
+    _visible = spare;
+  }
 
   double _lastPaintedProgress;
   final double _canvasScaleX;
@@ -11863,6 +12184,7 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
       1079.999999,
       progress * _CataquiJobCardsCarousel._totalFrames,
     );
+    _measuredZoom = null;
 
     canvas.save();
     if (clip) canvas.clipRect(_canvasRect);
@@ -11880,9 +12202,166 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     _drawJobCard03FrontInstance2(canvas, frame, 1);
     _drawJobCard02FrontInstance1(canvas, frame, 1);
     _drawJobCard01FrontInstance0(canvas, frame, 1);
+    _releaseHiddenLayers();
 
     canvas.restore();
     _lastPaintedProgress = progress;
+  }
+
+  void _composition18(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          18,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution18,
+          _record18,
+        )) {
+      return;
+    }
+    _paintLayer18(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution18 = _layerResolution(291, 353, 1.0, text: true);
+  void _record18(Canvas canvas) => _paintLayer18(canvas, 0, 1);
+
+  void _paintLayer18(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard01Artwork22(canvas, frame, inheritedOpacity);
+    _drawJobCard01TextDescription21(canvas, frame, inheritedOpacity);
+    _drawJobCard01TextPay20(canvas, frame, inheritedOpacity);
+    _drawJobCard01TextJobTitle19(canvas, frame, inheritedOpacity);
+    _drawJobCard01TextPostedTime18(canvas, frame, inheritedOpacity);
+  }
+
+  void _composition23(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          23,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution23,
+          _record23,
+        )) {
+      return;
+    }
+    _paintLayer23(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution23 = _layerResolution(291, 353, 1.0, text: true);
+  void _record23(Canvas canvas) => _paintLayer23(canvas, 0, 1);
+
+  void _paintLayer23(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard02Artwork27(canvas, frame, inheritedOpacity);
+    _drawJobCard02TextDescription26(canvas, frame, inheritedOpacity);
+    _drawJobCard02TextPay25(canvas, frame, inheritedOpacity);
+    _drawJobCard02TextJobTitle24(canvas, frame, inheritedOpacity);
+    _drawJobCard02TextPostedTime23(canvas, frame, inheritedOpacity);
+  }
+
+  void _composition28(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          28,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution28,
+          _record28,
+        )) {
+      return;
+    }
+    _paintLayer28(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution28 = _layerResolution(291, 353, 1.0, text: true);
+  void _record28(Canvas canvas) => _paintLayer28(canvas, 0, 1);
+
+  void _paintLayer28(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard03Artwork32(canvas, frame, inheritedOpacity);
+    _drawJobCard03TextDescription31(canvas, frame, inheritedOpacity);
+    _drawJobCard03TextPay30(canvas, frame, inheritedOpacity);
+    _drawJobCard03TextJobTitle29(canvas, frame, inheritedOpacity);
+    _drawJobCard03TextPostedTime28(canvas, frame, inheritedOpacity);
+  }
+
+  void _composition33(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          33,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution33,
+          _record33,
+        )) {
+      return;
+    }
+    _paintLayer33(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution33 = _layerResolution(291, 353, 1.0, text: true);
+  void _record33(Canvas canvas) => _paintLayer33(canvas, 0, 1);
+
+  void _paintLayer33(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard04Artwork37(canvas, frame, inheritedOpacity);
+    _drawJobCard04TextDescription36(canvas, frame, inheritedOpacity);
+    _drawJobCard04TextPay35(canvas, frame, inheritedOpacity);
+    _drawJobCard04TextJobTitle34(canvas, frame, inheritedOpacity);
+    _drawJobCard04TextPostedTime33(canvas, frame, inheritedOpacity);
+  }
+
+  void _composition38(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          38,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution38,
+          _record38,
+        )) {
+      return;
+    }
+    _paintLayer38(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution38 = _layerResolution(291, 353, 1.0, text: true);
+  void _record38(Canvas canvas) => _paintLayer38(canvas, 0, 1);
+
+  void _paintLayer38(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard05Artwork42(canvas, frame, inheritedOpacity);
+    _drawJobCard05TextDescription41(canvas, frame, inheritedOpacity);
+    _drawJobCard05TextPay40(canvas, frame, inheritedOpacity);
+    _drawJobCard05TextJobTitle39(canvas, frame, inheritedOpacity);
+    _drawJobCard05TextPostedTime38(canvas, frame, inheritedOpacity);
+  }
+
+  void _composition43(Canvas canvas, double frame, double inheritedOpacity) {
+    // Partial opacity belongs to each original paint, not to the group.
+    if (inheritedOpacity == 1 &&
+        _drawFixedLayer(
+          canvas,
+          43,
+          const Rect.fromLTWH(0, 0, 291, 353),
+          _resolution43,
+          _record43,
+        )) {
+      return;
+    }
+    _paintLayer43(canvas, frame, inheritedOpacity);
+  }
+
+  late final _resolution43 = _layerResolution(291, 353, 1.0, text: true);
+  void _record43(Canvas canvas) => _paintLayer43(canvas, 0, 1);
+
+  void _paintLayer43(Canvas canvas, double frame, double inheritedOpacity) {
+    _drawJobCard06Artwork47(canvas, frame, inheritedOpacity);
+    _drawJobCard06TextDescription46(canvas, frame, inheritedOpacity);
+    _drawJobCard06TextPay45(canvas, frame, inheritedOpacity);
+    _drawJobCard06TextJobTitle44(canvas, frame, inheritedOpacity);
+    _drawJobCard06TextPostedTime43(canvas, frame, inheritedOpacity);
   }
 
   void _drawJobCard01FrontInstance0(
@@ -11901,12 +12380,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard01Artwork22(canvas, frame, layerOpacity);
-    _drawJobCard01TextDescription21(canvas, frame, layerOpacity);
-    _drawJobCard01TextPay20(canvas, frame, layerOpacity);
-    _drawJobCard01TextJobTitle19(canvas, frame, layerOpacity);
-    _drawJobCard01TextPostedTime18(canvas, frame, layerOpacity);
+    _composition18(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -11926,12 +12407,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard02Artwork27(canvas, frame, layerOpacity);
-    _drawJobCard02TextDescription26(canvas, frame, layerOpacity);
-    _drawJobCard02TextPay25(canvas, frame, layerOpacity);
-    _drawJobCard02TextJobTitle24(canvas, frame, layerOpacity);
-    _drawJobCard02TextPostedTime23(canvas, frame, layerOpacity);
+    _composition23(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -11951,12 +12434,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard03Artwork32(canvas, frame, layerOpacity);
-    _drawJobCard03TextDescription31(canvas, frame, layerOpacity);
-    _drawJobCard03TextPay30(canvas, frame, layerOpacity);
-    _drawJobCard03TextJobTitle29(canvas, frame, layerOpacity);
-    _drawJobCard03TextPostedTime28(canvas, frame, layerOpacity);
+    _composition28(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -11976,12 +12461,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard04Artwork37(canvas, frame, layerOpacity);
-    _drawJobCard04TextDescription36(canvas, frame, layerOpacity);
-    _drawJobCard04TextPay35(canvas, frame, layerOpacity);
-    _drawJobCard04TextJobTitle34(canvas, frame, layerOpacity);
-    _drawJobCard04TextPostedTime33(canvas, frame, layerOpacity);
+    _composition33(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12001,12 +12488,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard05Artwork42(canvas, frame, layerOpacity);
-    _drawJobCard05TextDescription41(canvas, frame, layerOpacity);
-    _drawJobCard05TextPay40(canvas, frame, layerOpacity);
-    _drawJobCard05TextJobTitle39(canvas, frame, layerOpacity);
-    _drawJobCard05TextPostedTime38(canvas, frame, layerOpacity);
+    _composition38(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12026,12 +12515,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard06Artwork47(canvas, frame, layerOpacity);
-    _drawJobCard06TextDescription46(canvas, frame, layerOpacity);
-    _drawJobCard06TextPay45(canvas, frame, layerOpacity);
-    _drawJobCard06TextJobTitle44(canvas, frame, layerOpacity);
-    _drawJobCard06TextPostedTime43(canvas, frame, layerOpacity);
+    _composition43(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12051,12 +12542,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard01Artwork22(canvas, frame, layerOpacity);
-    _drawJobCard01TextDescription21(canvas, frame, layerOpacity);
-    _drawJobCard01TextPay20(canvas, frame, layerOpacity);
-    _drawJobCard01TextJobTitle19(canvas, frame, layerOpacity);
-    _drawJobCard01TextPostedTime18(canvas, frame, layerOpacity);
+    _composition18(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12076,12 +12569,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard02Artwork27(canvas, frame, layerOpacity);
-    _drawJobCard02TextDescription26(canvas, frame, layerOpacity);
-    _drawJobCard02TextPay25(canvas, frame, layerOpacity);
-    _drawJobCard02TextJobTitle24(canvas, frame, layerOpacity);
-    _drawJobCard02TextPostedTime23(canvas, frame, layerOpacity);
+    _composition23(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12101,12 +12596,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard03Artwork32(canvas, frame, layerOpacity);
-    _drawJobCard03TextDescription31(canvas, frame, layerOpacity);
-    _drawJobCard03TextPay30(canvas, frame, layerOpacity);
-    _drawJobCard03TextJobTitle29(canvas, frame, layerOpacity);
-    _drawJobCard03TextPostedTime28(canvas, frame, layerOpacity);
+    _composition28(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12126,12 +12623,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard04Artwork37(canvas, frame, layerOpacity);
-    _drawJobCard04TextDescription36(canvas, frame, layerOpacity);
-    _drawJobCard04TextPay35(canvas, frame, layerOpacity);
-    _drawJobCard04TextJobTitle34(canvas, frame, layerOpacity);
-    _drawJobCard04TextPostedTime33(canvas, frame, layerOpacity);
+    _composition33(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12151,12 +12650,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard05Artwork42(canvas, frame, layerOpacity);
-    _drawJobCard05TextDescription41(canvas, frame, layerOpacity);
-    _drawJobCard05TextPay40(canvas, frame, layerOpacity);
-    _drawJobCard05TextJobTitle39(canvas, frame, layerOpacity);
-    _drawJobCard05TextPostedTime38(canvas, frame, layerOpacity);
+    _composition38(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12176,12 +12677,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
     canvas.translate(229, 249.5);
     canvas.rotate(rotation * math.pi / 180);
     canvas.translate(-145.5, -176.5);
+    if (!canvas.getLocalClipBounds().overlaps(
+      const Rect.fromLTWH(0, 0, 291, 353),
+    )) {
+      canvas.restore();
+      return;
+    }
     canvas.clipRect(const Rect.fromLTWH(0, 0, 291, 353));
-    _drawJobCard06Artwork47(canvas, frame, layerOpacity);
-    _drawJobCard06TextDescription46(canvas, frame, layerOpacity);
-    _drawJobCard06TextPay45(canvas, frame, layerOpacity);
-    _drawJobCard06TextJobTitle44(canvas, frame, layerOpacity);
-    _drawJobCard06TextPostedTime43(canvas, frame, layerOpacity);
+    _composition43(canvas, frame, layerOpacity);
     canvas.restore();
   }
 
@@ -12923,10 +13426,14 @@ class _CataquiJobCardsCarouselPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        oldDelegate._density != _density ||
+        !oldDelegate.overrides._matches(overrides);
   }
 
   void disposeResources() {
+    for (final layer in _previous.values.followedBy(_visible.values)) {
+      layer.release();
+    }
     _textPainter18?.dispose();
     _textPainter19?.dispose();
     _textPainter20?.dispose();
@@ -12961,6 +13468,9 @@ final class ColorFillsOverrides {
 
   /// Replacement color for the `Swatches` Lottie layer.
   final Color? swatchesColor;
+
+  bool _matches(ColorFillsOverrides other) =>
+      identical(this, other) || swatchesColor == other.swatchesColor;
 }
 
 /// A generated animated widget from `assets/lotties/color_fills.json`.
@@ -13030,6 +13540,7 @@ class _ColorFillsState extends State<_ColorFills>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_ColorFills> {
   _ColorFillsPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -13069,8 +13580,18 @@ class _ColorFillsState extends State<_ColorFills>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _ColorFillsPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _ColorFills._lottieWidth,
       canvasScaleY: height / _ColorFills._lottieHeight,
@@ -13079,7 +13600,7 @@ class _ColorFillsState extends State<_ColorFills>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -13224,7 +13745,7 @@ class _ColorFillsPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -13238,6 +13759,10 @@ final class ColorStrokeOverrides {
 
   /// Replacement color for the `Background` Lottie layer.
   final Color? backgroundColor;
+
+  bool _matches(ColorStrokeOverrides other) =>
+      identical(this, other) ||
+      lineColor == other.lineColor && backgroundColor == other.backgroundColor;
 }
 
 /// A generated animated widget from `assets/lotties/color_stroke.json`.
@@ -13307,6 +13832,7 @@ class _ColorStrokeState extends State<_ColorStroke>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_ColorStroke> {
   _ColorStrokePainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -13346,8 +13872,18 @@ class _ColorStrokeState extends State<_ColorStroke>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _ColorStrokePainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _ColorStroke._lottieWidth,
       canvasScaleY: height / _ColorStroke._lottieHeight,
@@ -13356,7 +13892,7 @@ class _ColorStrokeState extends State<_ColorStroke>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -13414,16 +13950,40 @@ class _ColorStrokePainter extends CustomPainter {
     const Radius.circular(4),
   );
 
-  static final Path __path0_0_0 = Path()
-    ..moveTo(4, 10)
-    ..cubicTo(4, 10, 56, 10, 56, 10);
-
-  static final Path _trimSourcePath0_0 = Path()
-    ..addPath(__path0_0_0, Offset.zero);
-
-  static final List<PathMetric> _trimMetrics0_0 = _trimSourcePath0_0
-      .computeMetrics()
-      .toList(growable: false);
+  static const _line0_0 = <double>[
+    0,
+    0,
+    1.123046875,
+    0.0625,
+    4.296875,
+    0.125,
+    9.228515625,
+    0.1875,
+    15.625,
+    0.25,
+    31.640625,
+    0.375,
+    50,
+    0.5,
+    68.359375,
+    0.625,
+    84.375,
+    0.75,
+    90.771484375,
+    0.8125,
+    95.703125,
+    0.875,
+    98.876953125,
+    0.9375,
+    100,
+    1,
+  ];
+  static double _distance0_0(double trim) {
+    if (trim <= 0) return 0;
+    if (trim >= 100) return 52.0;
+    final t = _trimSample(_line0_0, trim);
+    return 52.0 * t * t * (3 - 2 * t);
+  }
 
   double _curve0T = double.nan;
   double _curve0Value = 0;
@@ -13434,83 +13994,21 @@ class _ColorStrokePainter extends CustomPainter {
     return _curve0Value = const Cubic(0.3, 0, 0.7, 1).transform(t);
   }
 
-  static Path _trimPath(
-    Path source,
-    List<PathMetric> metrics,
-    double totalLength,
-    double start,
-    double end,
-    double offset, {
-    required bool sequential,
-  }) {
-    final lower = math.min(start, end).clamp(0, 100).toDouble() / 100;
-    final upper = math.max(start, end).clamp(0, 100).toDouble() / 100;
-    final visibleFraction = upper - lower;
-    if (visibleFraction <= 0) return Path();
-    if (visibleFraction >= 1) return source;
-    final normalizedStart = (lower + offset / 360) % 1;
-    final normalizedEnd = normalizedStart + visibleFraction;
-    if (metrics.length == 1 && normalizedEnd <= 1) {
-      final metric = metrics.first;
-      return metric.extractPath(
-        normalizedStart * metric.length,
-        normalizedEnd * metric.length,
-      )..fillType = source.fillType;
-    }
-    final result = Path()..fillType = source.fillType;
-    if (sequential) {
-      if (totalLength <= 0) return result;
-      _appendTrimRange(
-        result,
-        metrics,
-        normalizedStart * totalLength,
-        math.min(1, normalizedEnd) * totalLength,
-      );
-      if (normalizedEnd > 1) {
-        _appendTrimRange(result, metrics, 0, (normalizedEnd - 1) * totalLength);
-      }
-      return result;
-    }
-    for (final metric in metrics) {
-      result.addPath(
-        metric.extractPath(
-          normalizedStart * metric.length,
-          math.min(1, normalizedEnd) * metric.length,
-        ),
-        Offset.zero,
-      );
-      if (normalizedEnd > 1) {
-        result.addPath(
-          metric.extractPath(0, (normalizedEnd - 1) * metric.length),
-          Offset.zero,
-        );
+  static double _trimSample(List<double> stops, double trim) {
+    if (trim <= 0) return stops[1];
+    if (trim >= 100) return stops.last;
+    var low = 1, high = stops.length ~/ 2 - 1;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (stops[mid * 2] < trim) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
     }
-    return result;
-  }
-
-  static void _appendTrimRange(
-    Path destination,
-    List<PathMetric> metrics,
-    double start,
-    double end,
-  ) {
-    var metricStart = 0.0;
-    for (final metric in metrics) {
-      final metricEnd = metricStart + metric.length;
-      final overlapStart = math.max(start, metricStart);
-      final overlapEnd = math.min(end, metricEnd);
-      if (overlapStart < overlapEnd) {
-        destination.addPath(
-          metric.extractPath(
-            overlapStart - metricStart,
-            overlapEnd - metricStart,
-          ),
-          Offset.zero,
-        );
-      }
-      metricStart = metricEnd;
-    }
+    final i = low * 2;
+    final fraction = (trim - stops[i - 2]) / (stops[i] - stops[i - 2]);
+    return stops[i - 1] + fraction * (stops[i + 1] - stops[i - 1]);
   }
 
   @override
@@ -13533,24 +14031,31 @@ class _ColorStrokePainter extends CustomPainter {
     final layerOpacity = inheritedOpacity * 1;
     if (layerOpacity <= 0) return;
     // Group:
-    final trimmedPath0_0 = _trimPath(
-      _trimSourcePath0_0,
-      _trimMetrics0_0,
-      0,
-      0,
-      _keyframes0Trim0End(frame),
-      0,
-      sequential: false,
-    );
-    final trimStrokePaint0_0 = _strokePaint
-      ..color = _dotdartApplyOpacity(
-        overrides.lineColor ?? _palette0(frame),
-        layerOpacity * 1,
-      )
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.miter;
-    canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);
+    final from0_0 = _distance0_0(0);
+    final to0_0 = _distance0_0(_keyframes0Trim0End(frame));
+    if (from0_0 != to0_0) {
+      canvas.save();
+      canvas.translate(4.0, 10.0);
+      final ink = _strokePaint
+        ..style = PaintingStyle.fill
+        ..color = _dotdartApplyOpacity(
+          overrides.lineColor ?? _palette0(frame),
+          layerOpacity * 1,
+        );
+      canvas.drawRRect(
+        RRect.fromLTRBXY(
+          math.min(from0_0, to0_0) - 3.0,
+          -3.0,
+          math.max(from0_0, to0_0) + 3.0,
+          3.0,
+          3.0,
+          3.0,
+        ),
+        ink,
+      );
+      ink.style = PaintingStyle.stroke;
+      canvas.restore();
+    }
   }
 
   void _drawBackground1(Canvas canvas, double frame, double inheritedOpacity) {
@@ -13572,7 +14077,7 @@ class _ColorStrokePainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -13583,6 +14088,9 @@ final class CurvedMotionOverrides {
 
   /// Replacement color for the `Moving dot` Lottie layer.
   final Color? movingDotColor;
+
+  bool _matches(CurvedMotionOverrides other) =>
+      identical(this, other) || movingDotColor == other.movingDotColor;
 }
 
 /// A generated animated widget from `assets/lotties/curved_motion.json`.
@@ -13652,6 +14160,7 @@ class _CurvedMotionState extends State<_CurvedMotion>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_CurvedMotion> {
   _CurvedMotionPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -13691,8 +14200,18 @@ class _CurvedMotionState extends State<_CurvedMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _CurvedMotionPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _CurvedMotion._lottieWidth,
       canvasScaleY: height / _CurvedMotion._lottieHeight,
@@ -13701,7 +14220,7 @@ class _CurvedMotionState extends State<_CurvedMotion>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -14004,7 +14523,7 @@ class _CurvedMotionPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -14015,6 +14534,9 @@ final class DashedLineOverrides {
 
   /// Replacement color for the `Dashed line` Lottie layer.
   final Color? dashedLineColor;
+
+  bool _matches(DashedLineOverrides other) =>
+      identical(this, other) || dashedLineColor == other.dashedLineColor;
 }
 
 /// A generated animated widget from `assets/lotties/dashed_line.json`.
@@ -14084,6 +14606,7 @@ class _DashedLineState extends State<_DashedLine>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_DashedLine> {
   _DashedLinePainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -14123,8 +14646,18 @@ class _DashedLineState extends State<_DashedLine>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _DashedLinePainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _DashedLine._lottieWidth,
       canvasScaleY: height / _DashedLine._lottieHeight,
@@ -14133,7 +14666,7 @@ class _DashedLineState extends State<_DashedLine>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -14164,10 +14697,6 @@ class _DashedLinePainter extends CustomPainter {
   final DashedLineOverrides overrides;
 
   final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
-
-  static final Path __path0_0_0 = Path()
-    ..moveTo(4, 12)
-    ..cubicTo(4, 12, 76, 12, 76, 12);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -14211,48 +14740,138 @@ class _DashedLinePainter extends CustomPainter {
   }
 
   final Path _dash0Buffer = Path();
-  static final List<PathMetric> _dash0Metrics = __path0_0_0
-      .computeMetrics()
-      .toList(growable: false);
   double _dash0Phase = double.nan;
   Path _dash0(double frame) {
     final phase = _dash0Offset(frame) % 20;
     if (phase == _dash0Phase) return _dash0Buffer;
     _dash0Phase = phase;
-    return _buildDashes(
+    return _drawDashes(
       _dash0Buffer..reset(),
-      _dash0Metrics,
       const <double>[0, 10],
       20,
       phase,
+      const <double>[4, 12, 4, 12, 76, 12, 76, 12],
+      const <double>[
+        0,
+        0,
+        0.80859375,
+        0.0625,
+        3.09375,
+        0.125,
+        6.64453125,
+        0.1875,
+        11.25,
+        0.25,
+        22.78125,
+        0.375,
+        36,
+        0.5,
+        49.21875,
+        0.625,
+        60.75,
+        0.75,
+        65.35546875,
+        0.8125,
+        68.90625,
+        0.875,
+        71.19140625,
+        0.9375,
+        72,
+        1,
+      ],
     );
   }
 
-  static Path _buildDashes(
-    Path result,
-    Iterable<PathMetric> metrics,
+  static Path _drawDashes(
+    Path path,
     List<double> ranges,
     double period,
     double phase,
+    List<double> points,
+    List<double> knots,
   ) {
-    for (final metric in metrics) {
-      final length = metric.length;
-      var base = -phase;
-      while (base < length) {
-        for (var index = 0; index < ranges.length; index += 2) {
-          final start = math.max<double>(0, base + ranges[index]);
-          if (start >= length) break;
-          final end = math.min(length, base + ranges[index + 1]);
-          if (end > start) {
-            result.addPath(metric.extractPath(start, end), Offset.zero);
-          }
+    final length = knots[knots.length - 2];
+    var knot = 2;
+    var base = -phase;
+    while (base < length) {
+      for (var index = 0; index < ranges.length; index += 2) {
+        final start = math.max(0.0, base + ranges[index]);
+        if (start >= length) break;
+        final end = math.min(length, base + ranges[index + 1]);
+        if (end <= start) continue;
+        while (knots[knot] < start) {
+          knot += 2;
         }
-        final next = base + period;
-        if (next <= base) break;
-        base = next;
+        final from = _dashParameter(knots, knot, start);
+        while (knots[knot] < end) {
+          knot += 2;
+        }
+        final to = _dashParameter(knots, knot, end);
+        final first = from.floor();
+        for (var curve = first; curve < to; curve++) {
+          final i = curve * 6;
+          final u = curve == first ? from - curve : 0.0;
+          final v = math.min(1.0, to - curve);
+          final x = points[i], y = points[i + 1];
+          final ax = points[i + 2], ay = points[i + 3];
+          final bx = points[i + 4], by = points[i + 5];
+          final cx = points[i + 6], cy = points[i + 7];
+          // Restrict the original cubic to [u, v] using its endpoints
+          // and tangents. Adjacent pieces stay in the same contour.
+          final su = 1.0 - u;
+          final xu =
+              su * su * su * x +
+              3 * su * su * u * ax +
+              3 * su * u * u * bx +
+              u * u * u * cx;
+          final yu =
+              su * su * su * y +
+              3 * su * su * u * ay +
+              3 * su * u * u * by +
+              u * u * u * cy;
+          final dxu =
+              su * su * (ax - x) + 2 * su * u * (bx - ax) + u * u * (cx - bx);
+          final dyu =
+              su * su * (ay - y) + 2 * su * u * (by - ay) + u * u * (cy - by);
+          final sv = 1.0 - v;
+          final xv =
+              sv * sv * sv * x +
+              3 * sv * sv * v * ax +
+              3 * sv * v * v * bx +
+              v * v * v * cx;
+          final yv =
+              sv * sv * sv * y +
+              3 * sv * sv * v * ay +
+              3 * sv * v * v * by +
+              v * v * v * cy;
+          final dxv =
+              sv * sv * (ax - x) + 2 * sv * v * (bx - ax) + v * v * (cx - bx);
+          final dyv =
+              sv * sv * (ay - y) + 2 * sv * v * (by - ay) + v * v * (cy - by);
+          if (curve == first) path.moveTo(xu, yu);
+          final span = v - u;
+          path.cubicTo(
+            xu + dxu * span,
+            yu + dyu * span,
+            xv - dxv * span,
+            yv - dyv * span,
+            xv,
+            yv,
+          );
+        }
       }
+      final next = base + period;
+      if (next <= base) break;
+      base = next;
     }
-    return result;
+    return path;
+  }
+
+  static double _dashParameter(List<double> knots, int index, double distance) {
+    final fraction =
+        (distance - knots[index - 2]) / (knots[index] - knots[index - 2]);
+    final start = knots[index - 1];
+    return start + fraction * (knots[index + 1] - start);
   }
 
   @override
@@ -14262,7 +14881,7 @@ class _DashedLinePainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -14276,6 +14895,10 @@ final class EllipseSizeOverrides {
 
   /// Replacement color for the `unnamed shape` Lottie layer.
   final Color? color2;
+
+  bool _matches(EllipseSizeOverrides other) =>
+      identical(this, other) ||
+      color1 == other.color1 && color2 == other.color2;
 }
 
 /// A generated animated widget from `assets/lotties/ellipse_size.json`.
@@ -14345,6 +14968,7 @@ class _EllipseSizeState extends State<_EllipseSize>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_EllipseSize> {
   _EllipseSizePainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -14384,8 +15008,18 @@ class _EllipseSizeState extends State<_EllipseSize>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _EllipseSizePainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _EllipseSize._lottieWidth,
       canvasScaleY: height / _EllipseSize._lottieHeight,
@@ -14394,7 +15028,7 @@ class _EllipseSizeState extends State<_EllipseSize>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -14536,7 +15170,7 @@ class _EllipseSizePainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -14547,6 +15181,9 @@ final class GroupMotionOverrides {
 
   /// Replacement color for the `unnamed shape` Lottie layer.
   final Color? color1;
+
+  bool _matches(GroupMotionOverrides other) =>
+      identical(this, other) || color1 == other.color1;
 }
 
 /// A generated animated widget from `assets/lotties/group_motion.json`.
@@ -14616,6 +15253,7 @@ class _GroupMotionState extends State<_GroupMotion>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_GroupMotion> {
   _GroupMotionPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -14631,6 +15269,9 @@ class _GroupMotionState extends State<_GroupMotion>
 
   @override
   Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  double Function(double) get lottieHold => _GroupMotionPainter._stillUntil;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -14655,8 +15296,18 @@ class _GroupMotionState extends State<_GroupMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _GroupMotionPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _GroupMotion._lottieWidth,
       canvasScaleY: height / _GroupMotion._lottieHeight,
@@ -14665,7 +15316,7 @@ class _GroupMotionState extends State<_GroupMotion>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -14674,7 +15325,7 @@ class _GroupMotionState extends State<_GroupMotion>
   }
 }
 
-class _GroupMotionPainter extends CustomPainter {
+class _GroupMotionPainter extends CustomPainter with ChangeNotifier {
   _GroupMotionPainter({
     required this._lastPaintedProgress,
     required this._canvasScaleX,
@@ -14683,7 +15334,7 @@ class _GroupMotionPainter extends CustomPainter {
     required this.clip,
     required this.overrides,
     required this._animationProgress,
-  }) : super(repaint: _animationProgress);
+  });
 
   double _lastPaintedProgress;
   final double _canvasScaleX;
@@ -14694,6 +15345,37 @@ class _GroupMotionPainter extends CustomPainter {
   final bool clip;
 
   final GroupMotionOverrides overrides;
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) _animationProgress.addListener(_advance);
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _animationProgress.removeListener(_advance);
+  }
+
+  void _advance() {
+    final next = _animationProgress.value.clamp(0.0, 1.0);
+    if (next == _lastPaintedProgress) return;
+    final end = _stillUntil(math.min(_lastPaintedProgress, next));
+    if (end == 1 || math.max(_lastPaintedProgress, next) < end) {
+      // Preserve time when an external driver hands playback back to us.
+      _lastPaintedProgress = next;
+      return;
+    }
+    notifyListeners();
+  }
+
+  static double _stillUntil(double progress) {
+    if (progress >= 0.6451612903225806) {
+      return 1.0;
+    }
+    return 0;
+  }
 
   final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
 
@@ -14879,7 +15561,7 @@ class _GroupMotionPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -14890,6 +15572,9 @@ final class PathMorphOverrides {
 
   /// Replacement color for the `Morph` Lottie layer.
   final Color? morphColor;
+
+  bool _matches(PathMorphOverrides other) =>
+      identical(this, other) || morphColor == other.morphColor;
 }
 
 /// A generated animated widget from `assets/lotties/path_morph.json`.
@@ -14959,6 +15644,7 @@ class _PathMorphState extends State<_PathMorph>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_PathMorph> {
   _PathMorphPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -14998,8 +15684,18 @@ class _PathMorphState extends State<_PathMorph>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _PathMorphPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _PathMorph._lottieWidth,
       canvasScaleY: height / _PathMorph._lottieHeight,
@@ -15008,7 +15704,7 @@ class _PathMorphState extends State<_PathMorph>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -15143,7 +15839,7 @@ class _PathMorphPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -15154,6 +15850,9 @@ final class PulseOverrides {
 
   /// Replacement color for the `fixture` Lottie layer.
   final Color? fixtureColor;
+
+  bool _matches(PulseOverrides other) =>
+      identical(this, other) || fixtureColor == other.fixtureColor;
 }
 
 /// A generated animated widget from `assets/lotties/pulse.json`.
@@ -15223,6 +15922,7 @@ class _PulseState extends State<_Pulse>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_Pulse> {
   _PulsePainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -15262,8 +15962,18 @@ class _PulseState extends State<_Pulse>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _PulsePainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _Pulse._lottieWidth,
       canvasScaleY: height / _Pulse._lottieHeight,
@@ -15272,7 +15982,7 @@ class _PulseState extends State<_Pulse>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -15391,7 +16101,7 @@ class _PulsePainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -15405,6 +16115,10 @@ final class RectangleMotionOverrides {
 
   /// Replacement color for the `Motion` Lottie layer.
   final Color? motionColor2;
+
+  bool _matches(RectangleMotionOverrides other) =>
+      identical(this, other) ||
+      motionColor1 == other.motionColor1 && motionColor2 == other.motionColor2;
 }
 
 /// A generated animated widget from `assets/lotties/rectangle_motion.json`.
@@ -15474,6 +16188,7 @@ class _RectangleMotionState extends State<_RectangleMotion>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_RectangleMotion> {
   _RectangleMotionPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -15489,6 +16204,9 @@ class _RectangleMotionState extends State<_RectangleMotion>
 
   @override
   Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  double Function(double) get lottieHold => _RectangleMotionPainter._stillUntil;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -15513,8 +16231,18 @@ class _RectangleMotionState extends State<_RectangleMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _RectangleMotionPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _RectangleMotion._lottieWidth,
       canvasScaleY: height / _RectangleMotion._lottieHeight,
@@ -15523,7 +16251,7 @@ class _RectangleMotionState extends State<_RectangleMotion>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -15532,7 +16260,7 @@ class _RectangleMotionState extends State<_RectangleMotion>
   }
 }
 
-class _RectangleMotionPainter extends CustomPainter {
+class _RectangleMotionPainter extends CustomPainter with ChangeNotifier {
   _RectangleMotionPainter({
     required this._lastPaintedProgress,
     required this._canvasScaleX,
@@ -15541,7 +16269,7 @@ class _RectangleMotionPainter extends CustomPainter {
     required this.clip,
     required this.overrides,
     required this._animationProgress,
-  }) : super(repaint: _animationProgress);
+  });
 
   double _lastPaintedProgress;
   final double _canvasScaleX;
@@ -15552,6 +16280,37 @@ class _RectangleMotionPainter extends CustomPainter {
   final bool clip;
 
   final RectangleMotionOverrides overrides;
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) _animationProgress.addListener(_advance);
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _animationProgress.removeListener(_advance);
+  }
+
+  void _advance() {
+    final next = _animationProgress.value.clamp(0.0, 1.0);
+    if (next == _lastPaintedProgress) return;
+    final end = _stillUntil(math.min(_lastPaintedProgress, next));
+    if (end == 1 || math.max(_lastPaintedProgress, next) < end) {
+      // Preserve time when an external driver hands playback back to us.
+      _lastPaintedProgress = next;
+      return;
+    }
+    notifyListeners();
+  }
+
+  static double _stillUntil(double progress) {
+    if (progress >= 0.3870967741935484 && progress < 0.5806451612903226) {
+      return 0.5806451612903226;
+    }
+    return 0;
+  }
 
   final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
 
@@ -15840,7 +16599,7 @@ class _RectangleMotionPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -15851,6 +16610,9 @@ final class RotatingCutoutOverrides {
 
   /// Replacement color for the `unnamed shape` Lottie layer.
   final Color? color1;
+
+  bool _matches(RotatingCutoutOverrides other) =>
+      identical(this, other) || color1 == other.color1;
 }
 
 /// A generated animated widget from `assets/lotties/rotating_cutout.json`.
@@ -15920,6 +16682,7 @@ class _RotatingCutoutState extends State<_RotatingCutout>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_RotatingCutout> {
   _RotatingCutoutPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -15959,8 +16722,18 @@ class _RotatingCutoutState extends State<_RotatingCutout>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _RotatingCutoutPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _RotatingCutout._lottieWidth,
       canvasScaleY: height / _RotatingCutout._lottieHeight,
@@ -15969,7 +16742,7 @@ class _RotatingCutoutState extends State<_RotatingCutout>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -16085,7 +16858,7 @@ class _RotatingCutoutPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -16099,6 +16872,10 @@ final class StrokeBadgeOverrides {
 
   /// Replacement color for the `Badge` Lottie layer.
   final Color? badgeColor2;
+
+  bool _matches(StrokeBadgeOverrides other) =>
+      identical(this, other) ||
+      badgeColor1 == other.badgeColor1 && badgeColor2 == other.badgeColor2;
 }
 
 /// A generated animated widget from `assets/lotties/stroke_badge.json`.
@@ -16168,6 +16945,7 @@ class _StrokeBadgeState extends State<_StrokeBadge>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_StrokeBadge> {
   _StrokeBadgePainter? _painter;
+  late Widget _artwork;
   _DotdartLottieBackdrop? _backdrop;
 
   @override
@@ -16184,6 +16962,9 @@ class _StrokeBadgeState extends State<_StrokeBadge>
 
   @override
   Animation<double>? get lottieProgress => widget.progress;
+
+  @override
+  double Function(double) get lottieHold => _StrokeBadgePainter._stillUntil;
 
   @override
   Duration get lottieDelay => widget.delay;
@@ -16208,9 +16989,22 @@ class _StrokeBadgeState extends State<_StrokeBadge>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
     final density =
         MediaQuery.maybeDevicePixelRatioOf(context) ??
         View.of(context).devicePixelRatio;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current._density == density &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
+    final cache =
+        widget.clip && widget.progress is! AlwaysStoppedAnimation<double>;
     _backdrop = _DotdartLottieBackdrop.resolve(
       previous: _backdrop,
       artwork: (
@@ -16220,12 +17014,13 @@ class _StrokeBadgeState extends State<_StrokeBadge>
       ),
       width: width * density,
       height: height * density,
-      enabled:
-          widget.clip && widget.progress is! AlwaysStoppedAnimation<double>,
+      enabled: cache,
     );
     final painter = _StrokeBadgePainter(
       backdrop: _backdrop,
-      animationProgress: widget.progress ?? _controller!,
+      density: density,
+      measureZoom: measureZoom,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _StrokeBadge._lottieWidth,
       canvasScaleY: height / _StrokeBadge._lottieHeight,
@@ -16234,7 +17029,7 @@ class _StrokeBadgeState extends State<_StrokeBadge>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -16249,9 +17044,11 @@ class _StrokeBadgeState extends State<_StrokeBadge>
   }
 }
 
-class _StrokeBadgePainter extends CustomPainter {
+class _StrokeBadgePainter extends CustomPainter with ChangeNotifier {
   _StrokeBadgePainter({
     required this._backdrop,
+    required this._density,
+    required this._measureZoom,
     required this._lastPaintedProgress,
     required this._canvasScaleX,
     required this._canvasScaleY,
@@ -16259,9 +17056,14 @@ class _StrokeBadgePainter extends CustomPainter {
     required this.clip,
     required this.overrides,
     required this._animationProgress,
-  }) : super(repaint: _animationProgress);
+  });
 
   final _DotdartLottieBackdrop? _backdrop;
+  final double _density;
+  final double Function() _measureZoom;
+  double? _measuredZoom;
+  double get _zoom => _measuredZoom ??= _measureZoom();
+
   double _lastPaintedProgress;
   final double _canvasScaleX;
   final double _canvasScaleY;
@@ -16271,6 +17073,37 @@ class _StrokeBadgePainter extends CustomPainter {
   final bool clip;
 
   final StrokeBadgeOverrides overrides;
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (!hasListeners) _animationProgress.addListener(_advance);
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners) _animationProgress.removeListener(_advance);
+  }
+
+  void _advance() {
+    final next = _animationProgress.value.clamp(0.0, 1.0);
+    if (next == _lastPaintedProgress) return;
+    final end = _stillUntil(math.min(_lastPaintedProgress, next));
+    if (end == 1 || math.max(_lastPaintedProgress, next) < end) {
+      // Preserve time when an external driver hands playback back to us.
+      _lastPaintedProgress = next;
+      return;
+    }
+    notifyListeners();
+  }
+
+  static double _stillUntil(double progress) {
+    if (progress >= 0.7741935483870968) {
+      return 1.0;
+    }
+    return 0;
+  }
 
   final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
   final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
@@ -16386,6 +17219,7 @@ class _StrokeBadgePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final progress = _animationProgress.value.clamp(0.0, 1.0);
     final frame = math.min(30.999999, progress * _StrokeBadge._totalFrames);
+    _measuredZoom = null;
 
     canvas.save();
     if (clip) canvas.clipRect(_canvasRect);
@@ -16401,7 +17235,7 @@ class _StrokeBadgePainter extends CustomPainter {
     final layerOpacity = inheritedOpacity * 1;
     if (layerOpacity <= 0) return;
     final backdrop = _backdrop;
-    if (backdrop == null) {
+    if (backdrop == null || _zoom > 1.1) {
       _drawBackdrop(canvas);
     } else {
       const bounds = Rect.fromLTWH(0, 0, 64, 64);
@@ -16506,7 +17340,8 @@ class _StrokeBadgePainter extends CustomPainter {
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
         oldDelegate._backdrop != _backdrop ||
-        oldDelegate.overrides != overrides;
+        oldDelegate._density != _density ||
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -16520,6 +17355,10 @@ final class StrokeMotionOverrides {
 
   /// Replacement color for the `Line` Lottie layer.
   final Color? lineColor2;
+
+  bool _matches(StrokeMotionOverrides other) =>
+      identical(this, other) ||
+      lineColor1 == other.lineColor1 && lineColor2 == other.lineColor2;
 }
 
 /// A generated animated widget from `assets/lotties/stroke_motion.json`.
@@ -16589,6 +17428,7 @@ class _StrokeMotionState extends State<_StrokeMotion>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_StrokeMotion> {
   _StrokeMotionPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -16628,8 +17468,18 @@ class _StrokeMotionState extends State<_StrokeMotion>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _StrokeMotionPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _StrokeMotion._lottieWidth,
       canvasScaleY: height / _StrokeMotion._lottieHeight,
@@ -16638,7 +17488,7 @@ class _StrokeMotionState extends State<_StrokeMotion>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -16871,7 +17721,7 @@ class _StrokeMotionPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }
 
@@ -16882,6 +17732,9 @@ final class TrimPathOverrides {
 
   /// Replacement color for the `Line` Lottie layer.
   final Color? lineColor;
+
+  bool _matches(TrimPathOverrides other) =>
+      identical(this, other) || lineColor == other.lineColor;
 }
 
 /// A generated animated widget from `assets/lotties/trim_path.json`.
@@ -16951,6 +17804,7 @@ class _TrimPathState extends State<_TrimPath>
         WidgetsBindingObserver,
         _DotdartLottieAnimationState<_TrimPath> {
   _TrimPathPainter? _painter;
+  late Widget _artwork;
 
   @override
   double get lastPaintedProgress => _painter?._lastPaintedProgress ?? 0;
@@ -16990,8 +17844,18 @@ class _TrimPathState extends State<_TrimPath>
 
   @override
   Widget buildPainter({required double width, required double height}) {
+    final progress = widget.progress ?? _controller!;
+    final current = _painter;
+    if (current != null &&
+        identical(current._animationProgress, progress) &&
+        current._canvasRect.width == width &&
+        current._canvasRect.height == height &&
+        current.overrides._matches(widget.overrides) &&
+        current.clip == widget.clip) {
+      return _artwork;
+    }
     final painter = _TrimPathPainter(
-      animationProgress: widget.progress ?? _controller!,
+      animationProgress: progress,
       lastPaintedProgress: lastPaintedProgress,
       canvasScaleX: width / _TrimPath._lottieWidth,
       canvasScaleY: height / _TrimPath._lottieHeight,
@@ -17000,7 +17864,7 @@ class _TrimPathState extends State<_TrimPath>
       overrides: widget.overrides,
     );
     _painter = painter;
-    return SizedBox.fromSize(
+    return _artwork = SizedBox.fromSize(
       size: Size(width, height),
       child: RepaintBoundary(
         child: CustomPaint(painter: painter, size: Size(width, height)),
@@ -17043,94 +17907,60 @@ class _TrimPathPainter extends CustomPainter {
     return 100;
   }
 
-  static final Path __path0_0_0 = Path()
-    ..moveTo(10, 20)
-    ..cubicTo(10, 20, 90, 20, 90, 20);
-
-  static final Path _trimSourcePath0_0 = Path()
-    ..addPath(__path0_0_0, Offset.zero);
-
-  static final List<PathMetric> _trimMetrics0_0 = _trimSourcePath0_0
-      .computeMetrics()
-      .toList(growable: false);
-
-  static Path _trimPath(
-    Path source,
-    List<PathMetric> metrics,
-    double totalLength,
-    double start,
-    double end,
-    double offset, {
-    required bool sequential,
-  }) {
-    final lower = math.min(start, end).clamp(0, 100).toDouble() / 100;
-    final upper = math.max(start, end).clamp(0, 100).toDouble() / 100;
-    final visibleFraction = upper - lower;
-    if (visibleFraction <= 0) return Path();
-    if (visibleFraction >= 1) return source;
-    final normalizedStart = (lower + offset / 360) % 1;
-    final normalizedEnd = normalizedStart + visibleFraction;
-    if (metrics.length == 1 && normalizedEnd <= 1) {
-      final metric = metrics.first;
-      return metric.extractPath(
-        normalizedStart * metric.length,
-        normalizedEnd * metric.length,
-      )..fillType = source.fillType;
-    }
-    final result = Path()..fillType = source.fillType;
-    if (sequential) {
-      if (totalLength <= 0) return result;
-      _appendTrimRange(
-        result,
-        metrics,
-        normalizedStart * totalLength,
-        math.min(1, normalizedEnd) * totalLength,
-      );
-      if (normalizedEnd > 1) {
-        _appendTrimRange(result, metrics, 0, (normalizedEnd - 1) * totalLength);
-      }
-      return result;
-    }
-    for (final metric in metrics) {
-      result.addPath(
-        metric.extractPath(
-          normalizedStart * metric.length,
-          math.min(1, normalizedEnd) * metric.length,
-        ),
-        Offset.zero,
-      );
-      if (normalizedEnd > 1) {
-        result.addPath(
-          metric.extractPath(0, (normalizedEnd - 1) * metric.length),
-          Offset.zero,
-        );
-      }
-    }
-    return result;
+  static const _line0_0 = <double>[
+    0,
+    0,
+    1.123046875,
+    0.0625,
+    4.296875,
+    0.125,
+    9.228515625,
+    0.1875,
+    15.625,
+    0.25,
+    23.193359375,
+    0.3125,
+    31.640625,
+    0.375,
+    50,
+    0.5,
+    68.359375,
+    0.625,
+    76.806640625,
+    0.6875,
+    84.375,
+    0.75,
+    90.771484375,
+    0.8125,
+    95.703125,
+    0.875,
+    98.876953125,
+    0.9375,
+    100,
+    1,
+  ];
+  static double _distance0_0(double trim) {
+    if (trim <= 0) return 0;
+    if (trim >= 100) return 80.0;
+    final t = _trimSample(_line0_0, trim);
+    return 80.0 * t * t * (3 - 2 * t);
   }
 
-  static void _appendTrimRange(
-    Path destination,
-    List<PathMetric> metrics,
-    double start,
-    double end,
-  ) {
-    var metricStart = 0.0;
-    for (final metric in metrics) {
-      final metricEnd = metricStart + metric.length;
-      final overlapStart = math.max(start, metricStart);
-      final overlapEnd = math.min(end, metricEnd);
-      if (overlapStart < overlapEnd) {
-        destination.addPath(
-          metric.extractPath(
-            overlapStart - metricStart,
-            overlapEnd - metricStart,
-          ),
-          Offset.zero,
-        );
+  static double _trimSample(List<double> stops, double trim) {
+    if (trim <= 0) return stops[1];
+    if (trim >= 100) return stops.last;
+    var low = 1, high = stops.length ~/ 2 - 1;
+    while (low < high) {
+      final mid = (low + high) >> 1;
+      if (stops[mid * 2] < trim) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
-      metricStart = metricEnd;
     }
+    final i = low * 2;
+    final fraction = (trim - stops[i - 2]) / (stops[i] - stops[i - 2]);
+    return stops[i - 1] + fraction * (stops[i + 1] - stops[i - 1]);
   }
 
   @override
@@ -17152,24 +17982,31 @@ class _TrimPathPainter extends CustomPainter {
     final layerOpacity = inheritedOpacity * 1;
     if (layerOpacity <= 0) return;
     // Group: Line Group
-    final trimmedPath0_0 = _trimPath(
-      _trimSourcePath0_0,
-      _trimMetrics0_0,
-      0,
-      0,
-      _keyframes0Trim0End(frame),
-      0,
-      sequential: false,
-    );
-    final trimStrokePaint0_0 = _strokePaint
-      ..color = _dotdartApplyOpacity(
-        overrides.lineColor ?? const Color(0xffff4a4b),
-        layerOpacity * 1,
-      )
-      ..strokeWidth = 6
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    canvas.drawPath(trimmedPath0_0, trimStrokePaint0_0);
+    final from0_0 = _distance0_0(0);
+    final to0_0 = _distance0_0(_keyframes0Trim0End(frame));
+    if (from0_0 != to0_0) {
+      canvas.save();
+      canvas.translate(10.0, 20.0);
+      final ink = _strokePaint
+        ..style = PaintingStyle.fill
+        ..color = _dotdartApplyOpacity(
+          overrides.lineColor ?? const Color(0xffff4a4b),
+          layerOpacity * 1,
+        );
+      canvas.drawRRect(
+        RRect.fromLTRBXY(
+          math.min(from0_0, to0_0) - 3.0,
+          -3.0,
+          math.max(from0_0, to0_0) + 3.0,
+          3.0,
+          3.0,
+          3.0,
+        ),
+        ink,
+      );
+      ink.style = PaintingStyle.stroke;
+      canvas.restore();
+    }
   }
 
   @override
@@ -17179,6 +18016,6 @@ class _TrimPathPainter extends CustomPainter {
         oldDelegate._canvasScaleY != _canvasScaleY ||
         oldDelegate._canvasRect != _canvasRect ||
         oldDelegate.clip != clip ||
-        oldDelegate.overrides != overrides;
+        !oldDelegate.overrides._matches(overrides);
   }
 }

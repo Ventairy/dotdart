@@ -61,6 +61,12 @@ class NamespaceAssembler {
     b.writeln('// coverage:ignore-file');
     b.writeln('// Generated canvas and paint sequences intentionally use repeated receiver calls.');
     b.writeln('// ignore_for_file: cascade_invocations, unused_element, unused_element_parameter');
+    if (assets.any((asset) => asset.assetType == DotdartAssetType.lottie)) {
+      b.writeln('// Langlottie 0.2 infers the ticker return type and emits compact painter code.');
+      b.writeln('// ignore_for_file: always_declare_return_types, type_annotate_public_apis');
+      b.writeln('// ignore_for_file: avoid_multiple_declarations_per_line, curly_braces_in_flow_control_structures');
+      b.writeln('// ignore_for_file: prefer_int_literals');
+    }
     b.writeln();
   }
 
