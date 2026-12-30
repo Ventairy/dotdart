@@ -1,3 +1,8 @@
+## 0.21.1
+
+- Regenerate your Lottie widgets to use the playback optimizations in
+  Langlottie 0.2.0.
+
 ## 0.21.0
 
 - Generate Lottie widgets with Langlottie's bundled compiler. Existing

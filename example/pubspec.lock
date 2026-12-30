@@ -175,7 +175,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.21.0"
+    version: "0.21.1"
   equatable:
     dependency: transitive
     description:
@@ -299,10 +299,10 @@ packages:
     dependency: transitive
     description:
       name: langlottie
-      sha256: eb3d388cf563e2af84ed3897a03d208be21ae3cd50aad9c668a917a15803f9bf
+      sha256: "437ccfb03f845b00aef3965a8289ab1ce444c60261167843738dc1a526f25fa2"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.0"
+    version: "0.2.0"
   leak_tracker:
     dependency: transitive
     description:

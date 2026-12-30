@@ -6,6 +6,26 @@ import 'package:dotdart/src/generators/naming.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  for (final type in [DotdartAssetType.svg, DotdartAssetType.lottie]) {
+    test('when generating ${type.name}, it should limit Langlottie style exceptions to Lottie libraries', () {
+      final source = NamespaceAssembler(
+        namespaceName: 'Assets',
+        folderSegment: 'assets',
+        assets: [
+          GeneratedAssetSpec(
+            sourcePath: type == DotdartAssetType.lottie ? 'assets/badge.json' : 'assets/badge.svg',
+            accessorName: 'badge',
+            widgetClassName: '_Badge',
+            params: [const AccessorParam(name: 'key', type: 'Key?')],
+            widgetSource: 'class _Badge {}',
+            assetType: type,
+          ),
+        ],
+      ).assemble();
+      expect(source.contains('// ignore_for_file: always_declare_return_types'), type == DotdartAssetType.lottie);
+    });
+  }
+
   for (final enabled in [false, true]) {
     test('when fixed background caching is $enabled, it should emit only the required image helpers', () {
       final source = NamespaceAssembler(
