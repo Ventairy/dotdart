@@ -2,139 +2,131 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  quality:
-    name: Quality
+  evidence:
+    name: Check CI evidence
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      reuse: ${{ steps.verify.outputs.reuse }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          channel: stable
-          flutter-version-file: .fvmrc
-          cache: true
-      - name: Install FVM
-        run: dart pub global activate fvm
-      - name: Install dependencies
-        run: |
-          fvm install
-          fvm flutter pub get
-          cd example
-          fvm flutter pub get --enforce-lockfile
-      - name: Check formatting
-        run: fvm dart format --line-length 120 --output none --set-exit-if-changed lib test example/lib/main.dart example/test
-      - name: Analyze package
-        run: fvm flutter analyze --fatal-infos
-      - name: Run tests
-        run: fvm flutter test
-      - name: Validate API documentation
-        run: fvm dart doc --validate-links
-      - name: Generate and analyze example
-        run: |
-          cd example
-          fvm dart run build_runner build
-          fvm flutter analyze --fatal-infos
-      - name: Test example
-        run: |
-          cd example
-          fvm flutter test
-      - name: Build example for Web
-        run: |
-          cd example
-          fvm flutter build web
-          fvm flutter build web --wasm
-      - name: Validate publication archive
-        run: fvm flutter pub publish --dry-run
-      - name: Score package
-        run: |
-          fvm dart pub global activate pana
-          fvm dart pub global run pana .
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/ci -p '*_test.py'
+      - name: Verify complete PR validation for this merge
+        if: github.event_name == 'push'
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/ci/release_ci.py
 
-  cross-platform:
-    name: Test (${{ matrix.os }})
+  quality:
+    needs: evidence
+    if: needs.evidence.outputs.reuse != 'true'
+    name: Quality (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - macos-latest
-          - windows-latest
-    runs-on: ${{ matrix.os }}
+        check: [source, package, web, wasm]
     steps:
-      - uses: actions/checkout@v7
-      - name: Provide unzip for Flutter setup on Windows
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          if command -v unzip >/dev/null 2>&1; then
-            exit 0
-          fi
-          # Git for Windows removed unzip. The system tar.exe can extract ZIP archives.
-          tools_dir="$(cygpath -u "$RUNNER_TEMP")/dotdart-tools"
-          mkdir -p "$tools_dir"
-          cat > "$tools_dir/unzip" <<'EOF'
-          #!/usr/bin/env bash
-          if [[ $# != 5 || $1 != -q || $2 != -o || $4 != -d ]]; then
-            echo "Expected unzip -q -o archive -d directory" >&2
-            exit 2
-          fi
-          exec "$(cygpath --sysdir)/tar.exe" -xf "$3" -C "$5"
-          EOF
-          chmod +x "$tools_dir/unzip"
-          cygpath -w "$tools_dir" >> "$GITHUB_PATH"
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          channel: stable
-          flutter-version-file: .fvmrc
-          cache: true
-      - name: Install FVM
-        run: dart pub global activate fvm
+          persist-credentials: false
+      - uses: ./.github/actions/flutter
       - name: Install dependencies
-        run: fvm flutter pub get
-      - name: Run tests
-        run: fvm flutter test
+        run: |
+          fvm flutter pub get --no-example
+          cd example
+          fvm flutter pub get --enforce-lockfile
+      - name: Check formatting, analyze and validate API documentation
+        if: matrix.check == 'source'
+        run: |
+          fvm dart format --line-length 120 --output none --set-exit-if-changed lib test example/lib/main.dart example/test
+          fvm flutter analyze --fatal-infos --no-pub
+          fvm dart doc --validate-links
+      - name: Validate publication archive and score package
+        if: matrix.check == 'package'
+        run: |
+          fvm flutter pub publish --dry-run
+          fvm dart pub global activate pana
+          fvm dart pub global run pana .
+      - name: Generate example
+        if: matrix.check == 'web' || matrix.check == 'wasm'
+        working-directory: example
+        run: fvm dart run build_runner build
+      - name: Analyze and test example
+        if: matrix.check == 'web'
+        working-directory: example
+        run: |
+          fvm flutter analyze --fatal-infos --no-pub
+          fvm flutter test --no-pub
+      - name: Build web example
+        if: matrix.check == 'web' || matrix.check == 'wasm'
+        working-directory: example
+        run: fvm flutter build web --no-pub ${{ matrix.check == 'wasm' && '--wasm' || '' }}
 
-  minimum-dependencies:
-    name: Minimum dependencies
-    runs-on: ubuntu-latest
+  tests:
+    needs: evidence
+    if: needs.evidence.outputs.reuse != 'true'
+    name: Test (${{ matrix.os }}, ${{ matrix.resolution }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26-intel, windows-latest]
+        resolution: [get]
+        include:
+          - os: ubuntu-latest
+            resolution: downgrade
     steps:
-      - uses: actions/checkout@v7
-      - uses: subosito/flutter-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          channel: stable
-          flutter-version-file: .fvmrc
-          cache: true
-      - name: Install FVM
-        run: dart pub global activate fvm
-      - name: Resolve minimum dependencies
-        run: fvm flutter pub downgrade
+          persist-credentials: false
+      - uses: ./.github/actions/flutter
+      - name: Resolve dependencies
+        run: fvm flutter pub ${{ matrix.resolution }}
       - name: Analyze minimum resolution
-        run: fvm flutter analyze --fatal-infos
-      - name: Test minimum resolution
-        run: fvm flutter test
+        if: matrix.resolution == 'downgrade'
+        run: fvm flutter analyze --fatal-infos --no-pub
+      - name: Run tests
+        run: fvm flutter test --no-pub
 
   required:
     name: Required
     if: always()
-    needs:
-      - quality
-      - cross-platform
-      - minimum-dependencies
+    needs: [evidence, quality, tests]
     runs-on: ubuntu-latest
     steps:
-      - name: Require every CI job
+      - name: "Require every selected CI job for PR #${{ github.event.pull_request.number }} at ${{ github.sha }}"
         env:
-          QUALITY_RESULT: ${{ needs.quality.result }}
-          CROSS_PLATFORM_RESULT: ${{ needs.cross-platform.result }}
-          MINIMUM_DEPENDENCIES_RESULT: ${{ needs.minimum-dependencies.result }}
+          EVIDENCE: ${{ needs.evidence.result }}
+          REUSE: ${{ needs.evidence.outputs.reuse }}
+          QUALITY: ${{ needs.quality.result }}
+          TESTS: ${{ needs.tests.result }}
         run: |
-          test "$QUALITY_RESULT" = "success"
-          test "$CROSS_PLATFORM_RESULT" = "success"
-          test "$MINIMUM_DEPENDENCIES_RESULT" = "success"
+          test "$EVIDENCE" = success
+          expected=success
+          if [[ "$GITHUB_EVENT_NAME" == push && "$REUSE" == true ]]; then
+            expected=skipped
+          fi
+          test "$QUALITY" = "$expected"
+          test "$TESTS" = "$expected"

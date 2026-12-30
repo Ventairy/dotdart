@@ -1,0 +1,52 @@
+name: Set up Flutter through FVM
+description: Use the SDK pinned in .fvmrc without downloading it twice.
+runs:
+  using: composite
+  steps:
+    - name: Provide unzip for Flutter setup on Windows
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        if command -v unzip >/dev/null 2>&1; then
+          exit 0
+        fi
+        # Git for Windows removed unzip. The system tar.exe can extract ZIP archives.
+        tools_dir="$(cygpath -u "$RUNNER_TEMP")/dotdart-tools"
+        mkdir -p "$tools_dir"
+        cat > "$tools_dir/unzip" <<'EOF'
+        #!/usr/bin/env bash
+        if [[ $# != 5 || $1 != -q || $2 != -o || $4 != -d ]]; then
+          echo "Expected unzip -q -o archive -d directory" >&2
+          exit 2
+        fi
+        exec "$(cygpath --sysdir)/tar.exe" -xf "$3" -C "$5"
+        EOF
+        chmod +x "$tools_dir/unzip"
+        cygpath -w "$tools_dir" >> "$GITHUB_PATH"
+    - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+      with:
+        channel: stable
+        flutter-version-file: .fvmrc
+        cache: true
+    - name: Register the installed SDK with FVM
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="$(jq -er .flutter .fvmrc)"
+        test "$(flutter --version --machine | jq -er .frameworkVersion)" = "$version"
+        dart pub global activate fvm 4.4.1
+        export FVM_CACHE_PATH="$RUNNER_TEMP/dotdart-fvm"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          export FVM_CACHE_PATH="$(cygpath -w "$FVM_CACHE_PATH")"
+          export SDK_VERSION="$version"
+          powershell.exe -NoProfile -NonInteractive -Command '
+            $ErrorActionPreference = "Stop"
+            $versions = Join-Path $env:FVM_CACHE_PATH versions
+            New-Item -ItemType Directory -Force -Path $versions
+            New-Item -ItemType Junction -Path (Join-Path $versions $env:SDK_VERSION) -Target $env:FLUTTER_ROOT'
+          echo "FVM_CACHE_PATH=$FVM_CACHE_PATH" >> "$(cygpath -u "$GITHUB_ENV")"
+        else
+          mkdir -p "$FVM_CACHE_PATH/versions"
+          ln -s "$FLUTTER_ROOT" "$FVM_CACHE_PATH/versions/$version"
+          echo "FVM_CACHE_PATH=$FVM_CACHE_PATH" >> "$GITHUB_ENV"
+        fi
